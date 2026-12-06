@@ -1,17 +1,19 @@
-"""Select the real installer entry by recognizing the GRUB menu over QMP."""
+#!/usr/bin/env python3
+"""Sélectionne le mode Installer en observant le vrai menu série GRUB."""
 import json
 import socket
-import subprocess
 import sys
 import time
 from pathlib import Path
 
-sock_path, picture = sys.argv[1:]
-deadline = time.monotonic() + 35
+sock_path, log_path = sys.argv[1:]
+log = Path(log_path)
+deadline = time.monotonic() + 120
 while not Path(sock_path).exists():
     if time.monotonic() >= deadline:
-        raise TimeoutError("QMP socket unavailable")
+        raise TimeoutError("Interface QMP indisponible")
     time.sleep(0.1)
+
 with socket.socket(socket.AF_UNIX) as sock:
     sock.settimeout(4)
     sock.connect(sock_path)
@@ -29,19 +31,25 @@ with socket.socket(socket.AF_UNIX) as sock:
                     return result["return"]
             raise EOFError("QMP disconnected")
 
+        def press(name):
+            run("send-key", keys=[{"type": "qcode", "data": name}], **{"hold-time": 45})
+            time.sleep(0.18)
+
         run("qmp_capabilities")
+        seen = ""
         while time.monotonic() < deadline:
-            run("screendump", filename=picture)
-            display = subprocess.run(
-                ["tesseract", picture, "stdout", "--psm", "6"],
-                capture_output=True, text=True, check=True,
-            ).stdout
-            if "Essayer Sillage" in display and "Installer Sillage" in display:
-                for key in ["down", "down", "ret"]:
-                    run("human-monitor-command", **{"command-line": f"sendkey {key}"})
-                    time.sleep(0.18)
-                print("Menu GRUB identifié, entrée Installer sélectionnée.")
-                break
-            time.sleep(0.35)
-        else:
-            raise TimeoutError("Menu GRUB introuvable")
+            seen = log.read_text(encoding="utf-8", errors="replace")
+            if "Installer Sillage" in seen and "Essayer Sillage" in seen:
+                offset = len(seen)
+                press("down")
+                press("down")
+                for _ in range(12):
+                    seen = log.read_text(encoding="utf-8", errors="replace")[offset:]
+                    if "*Installer Sillage" in seen:
+                        press("ret")
+                        print("Le menu GRUB série confirme la sélection d’Installer Sillage.")
+                        sys.exit(0)
+                    time.sleep(0.1)
+                raise RuntimeError("GRUB n’a pas confirmé le choix Installer après les deux déplacements.")
+            time.sleep(0.1)
+        raise TimeoutError("Menu GRUB introuvable sur la console série")

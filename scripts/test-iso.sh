@@ -54,7 +54,7 @@ sha256sum "$work/a.img" "$work/b.img" > "$work/witness.sha256"
 qemu-system-x86_64 -machine "$machine" "${accel[@]}" -smp 2 -m 4096 "${firmware[@]}" "${media[@]}" \
     -drive "if=none,id=a,format=raw,file=$work/a.img" -device virtio-blk-pci,drive=a,bootindex=2 \
     -drive "if=none,id=b,format=raw,file=$work/b.img" -device ide-hd,drive=b,bus=ide.1,bootindex=3 \
-    -audiodev none,id=audio -device intel-hda -device hda-duplex,audiodev=audio \
+    -audiodev "wav,id=audio,path=$work/lecture.wav" -device intel-hda -device hda-duplex,audiodev=audio \
     -fw_cfg "name=opt/org.sillage.ci,string=$mode" \
     -qmp "unix:$work/monitor.sock,server=on,wait=off" \
     -display none -vga std -serial "file:$log" -nic user,model=e1000 -no-reboot \
@@ -63,20 +63,31 @@ vm_pid=$!
 
 # Sélection du vrai menu GRUB pour le test de l'avertissement de l'installateur.
 if [[ $mode == installer ]]; then
-    python3 scripts/select-installer.py "$work/monitor.sock" "$work/menu.ppm"
+    python3 scripts/select-installer.py "$work/monitor.sock" "$log"
 fi
 
 for ((attempt=0; attempt<220; attempt++)); do
     if grep -qx -e SILLAGE_LIVE_OK -e "SILLAGE_LIVE_OK$carriage_return" "$log"; then
-        for ((stop=0; stop<30; stop++)); do
-            kill -0 "$vm_pid" 2>/dev/null || break
-            sleep 1
-        done
-        if kill -0 "$vm_pid" 2>/dev/null; then echo 'Extinction de la VM hors délai.' >&2; break; fi
+        if ! python3 scripts/attendre-extinction-vm.py "$work/monitor.sock" "$log.poweroff.ppm" "$vm_pid"; then
+            break
+        fi
         wait "$vm_pid"
         vm_pid=
         sha256sum --check "$work/witness.sha256" | tee "$log.disks"
         echo 'Disques ext4 et EFI/FAT contenant un témoin inchangés octet pour octet.'
+        python3 - "$work/lecture.wav" <<'PY' | tee "$log.audio"
+import array
+import sys
+import wave
+
+with wave.open(sys.argv[1], "rb") as track:
+    assert track.getsampwidth() == 2, "La capture HDA n’est pas en PCM signé 16 bits."
+    frames = track.getnframes()
+    samples = array.array("h", track.readframes(frames))
+    audible = sum(abs(sample) > 100 for sample in samples)
+    assert audible >= 100, "La sortie audio capturée est silencieuse."
+    print(f"Capture audio HDA : {track.getframerate()} Hz, {audible} échantillons dépassent le seuil de silence.")
+PY
         cat "$log"
         exit 0
     fi

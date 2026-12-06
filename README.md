@@ -2,7 +2,7 @@
 
 Sillage est une image live et installable d’Ubuntu 26.04 LTS avec Xfce sous X11 pour l’ASUS X756UXM. Le bureau est conçu pour l’Intel HD 520. Le pilote NVIDIA 580 signé et PRIME permettent de sélectionner la GTX 950M pour les jeux. Le bureau graphite et le fond inspiré du Jura sont inclus dans la session live et dans le système installé.
 
-Le candidat 0.1.2 fait l’objet d’un [audit avant diffusion publique](AUDIT-PUBLIC.md). Le [guide d’essai](GUIDE-PUBLIC.md) et les [crédits et conditions de redistribution](LICENCES.md) sont disponibles. La gestion automatique de l’Ethernet fait partie de la recette. Le workflow utilise QEMU avec une carte Intel PRO/1000 et un réseau NAT. Il vérifie le démarrage UEFI Secure Boot, l’ouverture du bureau, l’obtention d’une adresse IPv4 par DHCP et l’accès HTTPS à Internet. Il contrôle aussi que le disque témoin reste intact. L’installation Calamares et les essais sur l’ASUS sont des contrôles manuels.
+Sillage OS 0.1.2 est la version expérimentale documentée dans le [rapport d’audit](AUDIT-PUBLIC.md). Le [guide d’essai](GUIDE-PUBLIC.md) et les [crédits et conditions de redistribution](LICENCES.md) sont disponibles. La gestion automatique de l’Ethernet fait partie de la recette. Le workflow utilise QEMU avec une carte Intel PRO/1000 et un réseau NAT. Il vérifie le démarrage UEFI Secure Boot, l’ouverture du bureau, l’obtention d’une adresse IPv4 par DHCP et l’accès HTTPS à Internet. Il contrôle aussi que le disque témoin reste intact. L’installation Calamares et les essais sur l’ASUS sont des contrôles manuels.
 
 ## Construire avec GitHub depuis Windows
 
@@ -27,7 +27,7 @@ GitHub limite chaque fichier d’une version à 2 Gio. Si l’image dépasse cet
 Pour vérifier une ISO téléchargée en un fichier, ouvre le `.sha256` dans le Bloc-notes et compare le code avec la sortie de cette commande.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\sillage-0.1.1-amd64.iso
+Get-FileHash -Algorithm SHA256 .\sillage-0.1.2-amd64.iso
 ```
 
 ## Premier test en machine virtuelle
