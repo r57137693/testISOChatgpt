@@ -19,6 +19,6 @@ fi
 
 url=$(gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
     --title "Sillage $SILLAGE_VERSION — essai $GITHUB_RUN_NUMBER" \
-    --notes 'Candidat expérimental associé aux journaux du workflow. Publication manuelle après les contrôles de sécurité et de redistribution.' \
+    --notes 'Candidat expérimental déposé avant la fin des tests. La présence des fichiers dans ce brouillon ne vaut pas validation. Publication manuelle après les contrôles de sécurité et de redistribution.' \
     "${files[@]}")
 printf '\n[Télécharger Sillage dans les pièces jointes du brouillon](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"

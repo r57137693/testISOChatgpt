@@ -42,13 +42,17 @@ jobs:
         run: bash scripts/check-source.sh
       - name: Construire l’ISO hybride
         env:
-          SILLAGE_SNAPSHOT: ${ inputs.snapshot }}
+          SILLAGE_SNAPSHOT: ${{ inputs.snapshot }}
         run: sudo --preserve-env=SILLAGE_SNAPSHOT bash scripts/build.sh
       - name: Vérifier l’empreinte de l’image
         run: |
           cd dist
           sha256sum -c ./*.iso.sha256
           cat ./*.iso.sha256
+      - name: Déposer l’ISO dans un brouillon de version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/attach-iso.sh
       - name: Tester en VM le démarrage, l’installateur et la protection des disques
         run: |
           if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
@@ -57,10 +61,6 @@ jobs:
             bash scripts/test-iso.sh dist/sillage-*-amd64.iso "dist/$mode.log" "$mode" || status=1
           done
           exit "$status"
-      - name: Déposer l’ISO dans un brouillon de version
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/attach-iso.sh
       - name: Joindre les journaux de la VM
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
