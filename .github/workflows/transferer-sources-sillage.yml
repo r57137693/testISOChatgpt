@@ -1,0 +1,98 @@
+name: Vérifier l’image publique candidate et lui associer ses sources
+on:
+  push:
+    branches: [audit-sillage-public]
+    paths: [.github/workflows/transferer-sources-sillage.yml]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 55
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: b162a422e44956abd8c4f58c658d0703e082be95
+      - name: Récupérer les fichiers exacts du candidat GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: "47655705165"
+        run: |
+          set -o pipefail
+          mkdir candidat
+          tag="sillage-0.1.2-build-$CANDIDATE_RUN-1"
+          image=sillage-0.1.2-amd64.iso
+          for i in {1..190}; do
+            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" > candidat/releases.json
+            jq -e --arg tag "$tag" --arg image "$image" \
+              '.[] | select(.tag_name == $tag and .draft and any(.assets[]; .name == ($image + ".sha256") and .state == "uploaded") and
+              (any(.assets[]; .name == $image and .state == "uploaded") or (any(.assets[]; .name == ($image + ".part-000") and .state == "uploaded") and any(.assets[]; .name == ($image + ".part-001") and .state == "uploaded"))))' \
+              candidat/releases.json > candidat/brouillon.json && break
+            status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" --jq .status)
+            if [[ $status == completed ]]; then echo "Candidat terminé sans fichier complet." >&2; exit 1; fi
+            sleep 10
+          done
+          test -s candidat/brouillon.json
+          printf 'CANDIDATE_RELEASE=%s\n' "$(jq -r .id candidat/brouillon.json)" >> "$GITHUB_ENV"
+          cd candidat
+          jq -r --arg image "$image" \
+              '.assets[] | select(.name == $image or .name == ($image + ".sha256") or (.name | startswith($image + ".part-"))) | [.id,.name,.size,.digest] | @tsv' \
+              brouillon.json | while IFS=$'\t' read -r id name size digest; do
+            [[ $name =~ ^sillage-0\.1\.2-amd64\.iso(\.sha256|\.part-[0-9]{3})?$ ]]
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$name"
+            test "$(stat -c %s "$name")" = "$size"
+            [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf '%s  %s\n' "${digest#sha256:}" "$name" | sha256sum --check
+          done
+          if [[ ! -s "$image" ]]; then
+            cat "$image".part-* > "$image"
+            rm -- "$image".part-*
+          fi
+          sha256sum -c "$image.sha256"
+          cat "$image.sha256"
+      - name: Refaire l’audit de sécurité sur le fichier réellement déposé
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xorriso squashfs-tools initramfs-tools-core kmod \
+            libcap2-bin binutils sbsigntool openscap-scanner bzip2
+          sudo bash scripts/audit-iso.sh candidat/sillage-0.1.2-amd64.iso rapport
+      - name: Joindre les preuves
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sillage-0.1.2-audit-depuis-github
+          path: rapport/
+          if-no-files-found: ignore
+      - name: Associer les sources après comparaison des manifestes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/471202138" > candidat/source.json
+          gh api "repos/$GITHUB_REPOSITORY/releases/$CANDIDATE_RELEASE" > candidat/target.json
+          for release in candidat/{source,target}.json; do jq -e '.draft == true' "$release"; done
+          manifest='.assets[] | select(.name == "filesystem.manifest") | .digest'
+          test "$(jq -er "$manifest" candidat/source.json)" = "$(jq -er "$manifest" candidat/target.json)"
+          jq -er '.assets[] | select(.name == "paquets.tsv") | .digest' candidat/source.json |
+            grep -Fx "sha256:$(sha256sum rapport/paquets.tsv | cut -d ' ' -f1)"
+          upload=$(jq -er '.upload_url | split("{")[0]' candidat/target.json)
+          [[ "$upload" == "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$CANDIDATE_RELEASE/assets" ]]
+          mkdir sources
+          jq -r '.assets[] | select(.name | test("^(sillage-0[.]1[.]2-sources-ubuntu[.]tar[.]zst[.]part-[0-9]{3}|SOURCES(-ARCHIVES)?[.]SHA256|sources-(a-verifier|externes)[.]tsv|paquets(-et-demarrage)?[.]tsv)$")) |
+            [.id,.name,.size,.digest] | @tsv' candidat/source.json > sources/index.tsv
+          test "$(wc -l < sources/index.tsv)" -eq 8
+          cd sources
+          while IFS=$'\t' read -r id name size digest; do
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$name"
+            test "$(stat -c %s "$name")" = "$size"
+            printf '%s  %s\n' "${digest#sha256:}" "$name" | sha256sum --check
+            curl --fail-with-body --silent --show-error --retry 2 -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+              --data-binary "@$name" "$upload?name=$name" |
+              jq -e --arg digest "$digest" '.state == "uploaded" and .digest == $digest'
+            rm -- "$name"
+          done < index.tsv
