@@ -1,4 +1,4 @@
-name: Vérifier la boîte de confirmation GTK
+name: Vérifier la cause de l’erreur de locale GTK
 on:
   push:
     branches: [audit-sillage-public]
@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 8
     steps:
-      - name: Tester les options réellement livrées par Ubuntu
+      - name: Comparer la locale ASCII et le démarrage du lanceur UTF-8
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends zenity xvfb xauth xdotool
@@ -18,16 +18,10 @@ jobs:
           cat > verifier-dialogue.sh <<'SCRIPT'
           #!/bin/bash
           set -Eeuo pipefail
-          for variant in question radiolist; do
-            if [[ $variant == question ]]; then
-              zenity --question --default-cancel --no-markup --title="Installer Sillage OS" \
-                --text="L’installation peut effacer les partitions." \
-                --ok-label="Ouvrir Calamares" --cancel-label="Annuler" > question.out 2>&1 &
-            else
-              zenity --list --radiolist --title="Installer Sillage OS" \
-                --text="L’installation peut effacer les partitions." \
-                --width=640 --height=280 --column="Choix" --column="Action" TRUE Annuler FALSE "Ouvrir Calamares" > radiolist.out 2>&1 &
-            fi
+          for locale in C C.UTF-8; do
+            LC_ALL=$locale zenity --list --radiolist --title="Installer Sillage OS" \
+                --text="L’installation peut effacer les partitions ou les données du disque que tu sélectionneras." \
+                --width=640 --height=280 --column="Choix" --column="Action" TRUE Annuler FALSE "Ouvrir Calamares" > dialogue.out 2>&1 &
             pid=$!
             found=
             for i in {1..20}; do
@@ -37,15 +31,15 @@ jobs:
             done
             if [[ -z $found ]]; then
               wait "$pid" || true
-              printf '%s : %s\n' "$variant" "$(cat "$variant.out")"
-              [[ $variant == question ]] || exit 1
+              printf '%s : %s\n' "$locale" "$(cat dialogue.out)"
+              [[ $locale == C ]] || exit 1
               continue
             fi
             xdotool windowfocus "$found" key Escape
             rc=0
             wait "$pid" || rc=$?
             test "$rc" -eq 1
-            printf '%s : boîte visible et annulation confirmée (code %s)\n' "$variant" "$rc"
+            printf '%s : boîte visible et annulation confirmée (code %s)\n' "$locale" "$rc"
           done
           SCRIPT
           timeout 50 xvfb-run -a bash verifier-dialogue.sh
