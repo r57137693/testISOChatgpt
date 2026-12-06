@@ -1,4 +1,4 @@
-name: Diagnostiquer le rendu et l’audio via les lanceurs XFCE
+name: Diagnostiquer l’audio après le démarrage du bureau XFCE
 on:
   push:
     branches: [audit-sillage-public]

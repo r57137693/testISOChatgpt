@@ -65,7 +65,13 @@ with socket.socket(socket.AF_UNIX) as sock:
             key("ret")
 
         run("qmp_capabilities")
-        cutoff = time.monotonic() + 180
+        for _ in range(25):
+            time.sleep(0.5)
+            if "essayer sillage" in screenshot("démarrage").lower():
+                key("ret")
+                break
+        time.sleep(35)
+        cutoff = time.monotonic() + 120
         while time.monotonic() < cutoff:
             time.sleep(3)
             key("ctrl-alt-t")
