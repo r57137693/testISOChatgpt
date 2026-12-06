@@ -1,0 +1,40 @@
+name: Vérifier les sources redistribuables
+on:
+  push:
+    branches: [audit-sillage-public]
+    paths: [.github/workflows/preparer-sources.yml]
+permissions:
+  contents: read
+jobs:
+  provenance:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Lire la signature du gabarit d’origine
+        run: |
+          source config/release.env
+          fingerprint=843938DF228D22F7B3742BC0D94AA3F0EFE21092
+          mkdir verifier
+          keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+          if ! gpg --no-default-keyring --keyring "$keyring" --export "$fingerprint" > verifier/cdimage.gpg || ! test -s verifier/cdimage.gpg; then
+            curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$fingerprint" > verifier/cdimage.asc
+            gpg --batch --with-colons --show-keys verifier/cdimage.asc |
+              awk -F: '$1=="pub" {p=1} $1=="fpr" && p {print $10;p=0}' > verifier/fingerprint
+            test "$(cat verifier/fingerprint)" = "$fingerprint"
+            gpg --dearmor < verifier/cdimage.asc > verifier/cdimage.gpg
+          fi
+          curl --retry 3 -fsSL "$BOOTSTRAP_URL/SHA256SUMS" -o verifier/SHA256SUMS
+          curl --retry 3 -fsSL "$BOOTSTRAP_URL/SHA256SUMS.gpg" -o verifier/SHA256SUMS.gpg
+          gpgv --keyring "$PWD/verifier/cdimage.gpg" verifier/SHA256SUMS.gpg verifier/SHA256SUMS
+          awk -v file="$BOOTSTRAP_ISO" -v expected="$BOOTSTRAP_SHA256" \
+            '($2 == file || $2 == "*" file) && $1 == expected {print; verified=1} END {exit !verified}' verifier/SHA256SUMS
+      - name: Tester l’archivage des sources à partir des index Ubuntu signés
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-debian
+          printf 'openssl\t3.5.5-1ubuntu3.8\topenssl\t3.5.5-1ubuntu3.8\nfirefox\t161.0.1~build1\tfirefox\t161.0.1~build1\n' > sample.tsv
+          python3 scripts/collecte-sources.py sample.tsv 20261206T000000Z correspondance
+          (cd correspondance && sha256sum --check SOURCES.SHA256)
