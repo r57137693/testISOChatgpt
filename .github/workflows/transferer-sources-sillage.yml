@@ -102,9 +102,9 @@ jobs:
           while read -r hash file; do
             name="${file#./}"
             [[ $name =~ ^lightdm_1[.]32[.]0(-6ubuntu4[.]1~sillage1)?[.](dsc|debian[.]tar[.]xz|orig[.]tar[.]xz)$ ]]
-            published_name="${name//~/.}"
-            id=$(jq -er --arg name "$published_name" --arg digest "sha256:$hash" \
-              '.assets[] | select(.name == $name and .digest == $digest and .state == "uploaded") | .id' candidat/target.json)
+            id=$(jq -er --arg digest "sha256:$hash" \
+              '[.assets[] | select((.name | startswith("lightdm_")) and .digest == $digest and .state == "uploaded")] |
+                select(length == 1) | .[0].id' candidat/target.json)
             gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "candidat/source-lightdm/$name"
           done < candidat/source-lightdm/lightdm-source.sha256
           (cd candidat/source-lightdm && sha256sum --strict --check lightdm-source.sha256)
