@@ -73,7 +73,19 @@ with socket.socket(socket.AF_UNIX) as sock:
             result = screenshot("ouverture-terminal")
             if "sillage" in result.lower() and ("@" in result or ":~" in result):
                 break
+            key("alt-f2")
+            time.sleep(0.7)
+            finder = screenshot("lanceur-xfce")
+            if "commande" in finder.lower() or "application" in finder.lower():
+                type_line("xfce4-terminal", azerty=True)
+                time.sleep(1.5)
+                result = screenshot("ouverture-terminal")
+                if "sillage" in result.lower() and ("@" in result or ":~" in result):
+                    break
+            else:
+                key("esc")
         else:
+            print(result)
             sys.exit("Aucune invite XFCE identifiée à l’écran.")
         type_line("setxkbmap us", azerty=True)
         time.sleep(0.6)
