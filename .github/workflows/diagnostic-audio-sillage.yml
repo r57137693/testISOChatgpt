@@ -1,4 +1,4 @@
-name: Diagnostiquer l’audio après le démarrage du bureau XFCE
+name: Confirmer la sortie réelle de PipeWire dans le bureau XFCE
 on:
   push:
     branches: [audit-sillage-public]
@@ -30,12 +30,28 @@ jobs:
           qemu-system-x86_64 -machine q35 "${accel[@]}" -smp 2 -m 4096 \
             -drive if=none,id=stick,format=raw,media=cdrom,readonly=on,file=diagnostic/sillage.iso \
             -device ide-cd,drive=stick,bus=ide.0,bootindex=1 \
-            -audiodev none,id=audio -device intel-hda -device hda-duplex,audiodev=audio \
+            -audiodev wav,id=audio,path=diagnostic/audio.wav -device intel-hda -device hda-duplex,audiodev=audio \
             -display none -vga std -nic user,model=e1000 -qmp unix:diagnostic/monitor.sock,server=on,wait=off \
             > diagnostic/qemu.log 2>&1 &
           vm_pid=$!
           trap 'kill "$vm_pid" 2>/dev/null || true' EXIT
-          python3 scripts/diagnostic-bureau-vm.py diagnostic
+          code=0
+          python3 scripts/diagnostic-bureau-vm.py diagnostic || code=$?
+          if kill -0 "$vm_pid" 2>/dev/null; then kill "$vm_pid"; fi
+          wait "$vm_pid" || true
+          python3 - diagnostic/audio.wav <<'PY'
+          import array
+          import sys
+          import wave
+          with wave.open(sys.argv[1], "rb") as track:
+              assert track.getsampwidth() == 2, track.getsampwidth()
+              samples = array.array("h", track.readframes(track.getnframes()))
+              audible = sum(abs(sample) > 100 for sample in samples)
+              print(f"Capture audio QEMU : {track.getframerate()} Hz, {audible} échantillons audibles.")
+              if audible < 100:
+                  sys.exit("Aucun signal audio capturé.")
+          PY
+          exit "$code"
       - name: Garder les captures et résultats produits par la VM
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

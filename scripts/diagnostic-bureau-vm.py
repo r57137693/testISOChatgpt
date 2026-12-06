@@ -46,7 +46,7 @@ with socket.socket(socket.AF_UNIX) as sock:
             return reply
 
         bindings = {" ": "spc", ".": "dot", "/": "slash", "-": "minus", "_": "shift-minus",
-                    "|": "shift-backslash", ";": "semicolon", "&": "shift-7", ":": "shift-semicolon"}
+                    "@": "shift-2", "|": "shift-backslash", ";": "semicolon", "&": "shift-7", ":": "shift-semicolon"}
         french = {"q": "a", "a": "q", "z": "w", "w": "z", "m": "semicolon", "-": "6"}
 
         def type_line(line, azerty=False):
@@ -95,9 +95,10 @@ with socket.socket(socket.AF_UNIX) as sock:
             sys.exit("Aucune invite XFCE identifiée à l’écran.")
         type_line("setxkbmap us", azerty=True)
         time.sleep(0.6)
-        type_line("clear; glxinfo -B | grep renderer; pactl list short sinks; aplay /usr/share/sounds/alsa/Front_Center.wav && echo AUDIO_OK; ss -Hltn")
-        time.sleep(8)
+        type_line("clear; glxinfo -B | grep renderer; wpctl inspect @DEFAULT_AUDIO_SINK@ | grep node.name; pw-play /usr/share/sounds/alsa/Front_Center.wav && echo AUDIO_OK; ss -Hltn")
+        time.sleep(12)
         result = screenshot("audio-opengl-ports")
+        run("quit")
         print(result)
         if "renderer" not in result.lower() or "audio" not in result.lower():
             sys.exit("Les sorties attendues n’ont pas été identifiées à l’écran.")
