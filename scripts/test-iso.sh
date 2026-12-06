@@ -54,7 +54,7 @@ sha256sum "$work/a.img" "$work/b.img" > "$work/witness.sha256"
 qemu-system-x86_64 -machine "$machine" "${accel[@]}" -smp 2 -m 4096 "${firmware[@]}" "${media[@]}" \
     -drive "if=none,id=a,format=raw,file=$work/a.img" -device virtio-blk-pci,drive=a,bootindex=2 \
     -drive "if=none,id=b,format=raw,file=$work/b.img" -device ide-hd,drive=b,bus=ide.1,bootindex=3 \
-    -audiodev none,id=audio -device intel-hda -device hda-duplex,audiodev=audio \
+    -audiodev "wav,id=audio,path=$work/lecture.wav" -device intel-hda -device hda-duplex,audiodev=audio \
     -fw_cfg "name=opt/org.sillage.ci,string=$mode" \
     -qmp "unix:$work/monitor.sock,server=on,wait=off" \
     -display none -vga std -serial "file:$log" -nic user,model=e1000 -no-reboot \
@@ -77,6 +77,19 @@ for ((attempt=0; attempt<220; attempt++)); do
         vm_pid=
         sha256sum --check "$work/witness.sha256" | tee "$log.disks"
         echo 'Disques ext4 et EFI/FAT contenant un témoin inchangés octet pour octet.'
+        python3 - "$work/lecture.wav" <<'PY' | tee "$log.audio"
+import array
+import sys
+import wave
+
+with wave.open(sys.argv[1], "rb") as track:
+    assert track.getsampwidth() == 2, "La capture HDA n’est pas en PCM signé 16 bits."
+    frames = track.getnframes()
+    samples = array.array("h", track.readframes(frames))
+    audible = sum(abs(sample) > 100 for sample in samples)
+    assert audible >= 100, "La sortie audio capturée est silencieuse."
+    print(f"Capture audio HDA : {track.getframerate()} Hz, {audible} échantillons dépassent le seuil de silence.")
+PY
         cat "$log"
         exit 0
     fi

@@ -160,11 +160,14 @@ printf '%s\n' "$glx"
 grep -q '^OpenGL renderer string:' <<EOF
 $glx
 EOF
-gui pactl info
-sinks=$(gui pactl list short sinks)
-printf '%s\n' "$sinks"
-echo "$sinks" | grep -iE 'alsa_output.*(pci|hdmi)'
-gui aplay /usr/share/sounds/alsa/Front_Center.wav
+gui wpctl status
+sink=$(gui wpctl inspect @DEFAULT_AUDIO_SINK@)
+printf '%s\n' "$sink"
+grep -Eq 'node.name = "alsa_output\.' <<EOF
+$sink
+EOF
+gui timeout 25 pw-play /usr/share/sounds/alsa/Front_Center.wav
+echo 'PipeWire a joué un fichier WAVE vers la sortie HDA émulée.'
 echo 'XFCE, terminal, Thunar, Mousepad, Firefox, OpenGL et lecture audio HDA éprouvés.'
 
 test ! -s /etc/machine-id || test "$(wc -c </etc/machine-id)" = 33
