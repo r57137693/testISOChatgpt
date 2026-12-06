@@ -1,0 +1,100 @@
+name: Vérifier le mode Installer et l’arrêt sur l’ISO téléchargée
+on:
+  push:
+    branches: [audit-sillage-public]
+    paths: [.github/workflows/reessayer-installateur-sillage.yml]
+permissions:
+  contents: read
+jobs:
+  vm:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 55
+    permissions:
+      contents: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [installer]
+    steps:
+      - name: Récupérer les scripts du commit de l’image
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: d19a772bfc79b87fa9e7c9d7aaa85158d2274c64
+      - name: Récupérer le contrôle d’arrêt de la VM
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          path: outils-tests
+      - name: Récupérer les fichiers exacts du candidat GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: "47660190920"
+        run: |
+          set -o pipefail
+          mkdir candidat
+          tag="sillage-0.1.2-build-$CANDIDATE_RUN-1"
+          image=sillage-0.1.2-amd64.iso
+          for i in {1..120}; do
+            if ! gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" > candidat/releases.json; then
+              sleep 15
+              continue
+            fi
+            jq -e --arg tag "$tag" --arg image "$image" \
+              '.[] | select(.tag_name == $tag and .draft and any(.assets[]; .name == ($image + ".sha256") and .state == "uploaded") and
+              (any(.assets[]; .name == $image and .state == "uploaded") or (any(.assets[]; .name == ($image + ".part-000") and .state == "uploaded") and any(.assets[]; .name == ($image + ".part-001") and .state == "uploaded"))))' \
+              candidat/releases.json > candidat/brouillon.json && break
+            status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" --jq .status || true)
+            if [[ $status == completed ]]; then echo "Candidat terminé sans fichier complet." >&2; exit 1; fi
+            sleep 18
+          done
+          test -s candidat/brouillon.json
+          printf 'CANDIDATE_RELEASE=%s\n' "$(jq -r .id candidat/brouillon.json)" >> "$GITHUB_ENV"
+          cd candidat
+          jq -r --arg image "$image" \
+              '.assets[] | select(.name == $image or .name == ($image + ".sha256") or (.name | startswith($image + ".part-"))) | [.id,.name,.size,.digest] | @tsv' \
+              brouillon.json | while IFS=$'\t' read -r id name size digest; do
+            [[ $name =~ ^sillage-0\.1\.2-amd64\.iso(\.sha256|\.part-[0-9]{3})?$ ]]
+            for attempt in 1 2 3; do
+              if gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$name" &&
+                    test "$(stat -c %s "$name")" = "$size"; then break; fi
+              sleep 5
+            done
+            test "$(stat -c %s "$name")" = "$size"
+            [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf '%s  %s\n' "${digest#sha256:}" "$name" | sha256sum --check
+          done
+          if [[ ! -s "$image" ]]; then
+            cat "$image".part-* > "$image"
+            rm -- "$image".part-*
+          fi
+          sha256sum -c "$image.sha256"
+          cat "$image.sha256"
+      - name: Installer QEMU et les outils de validation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf fdisk e2fsprogs mtools dosfstools tesseract-ocr tcpdump
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+      - name: Exécuter le test et relever les flux DNS de la VM
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          mkdir -p essais
+          cp outils-tests/scripts/test-iso.sh outils-tests/scripts/attendre-extinction-vm.py outils-tests/scripts/select-installer.py scripts/
+          sed -i 's/-nic user,model=e1000/-netdev user,id=nm-ci -device e1000,netdev=nm-ci -object filter-dump,id=sillage-dns,netdev=nm-ci,file=essais\/réseau.pcap/' scripts/test-iso.sh
+          code=0
+          bash scripts/test-iso.sh candidat/sillage-0.1.2-amd64.iso "essais/$MODE.log" "$MODE" || code=$?
+          if test -s essais/réseau.pcap; then
+            tcpdump -nn -r essais/réseau.pcap 'udp port 53 or tcp port 53' 2>/dev/null | tee essais/dns.log
+            rm -- essais/réseau.pcap
+          fi
+          exit "$code"
+      - name: Joindre les journaux
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sillage-résultat-${{ matrix.mode }}
+          path: essais/
+          if-no-files-found: ignore
