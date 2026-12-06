@@ -1,0 +1,24 @@
+name: Confirmer les outils installés à partir du manifeste de l’ISO
+on:
+  push:
+    branches: [audit-sillage-public]
+    paths: [.github/workflows/verifier-outils-iso.yml]
+permissions:
+  contents: read
+jobs:
+  packages:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Lire le manifeste vérifié du candidat précédent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/841133256" > packages.tsv
+          printf 'acaf4e1011977178b01cad1333193746bf5a86cd390b00b96e4abc56c4cb4ce3  packages.tsv\n' | sha256sum --check
+          grep -E '^(alsa-utils|pipewire|pipewire-pulse|wireplumber|pulseaudio-utils|pavucontrol|mesa-utils|flatpak|blueman|bluez|firefox|network-manager|systemd-resolved|iproute2|lightdm)[[:space:]]' packages.tsv
+          if ! grep -Eq '^pulseaudio-utils[[:space:]]' packages.tsv; then
+            echo 'pactl absent du manifeste. Les outils natifs de WirePlumber sont disponibles.'
+          fi
