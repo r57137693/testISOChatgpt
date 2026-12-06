@@ -24,7 +24,7 @@ printf '%s  %s\n' \
 cd lightdm-1.32.0
 test ! -e debian/patches/06_change-user-dirs.patch
 export DEBFULLNAME="Sillage OS" DEBEMAIL="sillage-build@users.noreply.github.com"
-dch --force-distribution --distribution resolute --newversion "$build_version" \
+dch --force-bad-version --force-distribution --distribution resolute --newversion "$build_version" \
     'Rebuild the signed Ubuntu LightDM security source for Ubuntu 26.04 (USN-9263-1).'
 mk-build-deps --install --remove --tool 'apt-get -y --no-install-recommends' --root-cmd sudo debian/control
 dpkg-buildpackage --build=source,binary -us -uc -j2

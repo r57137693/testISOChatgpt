@@ -15,7 +15,7 @@ jobs:
           persist-credentials: false
       - run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential dpkg-dev devscripts equivs fakeroot ubuntu-keyring
+          sudo apt-get install -y --no-install-recommends build-essential dpkg-dev devscripts equivs fakeroot ubuntu-keyring libdistro-info-perl
           bash scripts/compile-lightdm.sh "$PWD/paquets-lightdm"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
