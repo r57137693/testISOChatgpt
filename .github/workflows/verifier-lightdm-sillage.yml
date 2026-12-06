@@ -1,0 +1,29 @@
+name: Vérifier un correctif LightDM depuis l’archive signée
+on:
+  push:
+    branches: [audit-sillage-public]
+    paths: [.github/workflows/verifier-lightdm-sillage.yml]
+permissions:
+  contents: read
+jobs:
+  lightdm:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    steps:
+      - name: Récupérer la correction officielle de LightDM
+        run: |
+          set -Eeuo pipefail
+          mkdir source
+          cd source
+          main=https://snapshot.ubuntu.com/ubuntu/20261206T000000Z
+          printf 'deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] %s stonking-security universe\n' "$main" > corrections.list
+          mkdir lists
+          opts=(-o "Dir::Etc::sourcelist=$PWD/corrections.list" -o 'Dir::Etc::sourceparts=-' \
+                -o "Dir::State::lists=$PWD/lists" -o 'Acquire::Retries=3')
+          apt-get "${opts[@]}" update
+          apt-get "${opts[@]}" source --only-source lightdm=1.32.0-6ubuntu4.1
+          sha256sum ./*.dsc ./*.debian.tar.* ./*.orig.tar.xz
+          find lightdm-1.32.0/debian/patches -maxdepth 1 -name '*129246*' -print
+          sed -n '1,10p' lightdm-1.32.0/debian/changelog
+          dpkg --compare-versions '1.32.0-6ubuntu4.1~sillage1' gt '1.32.0-6ubuntu4+esm1'
+          dpkg --compare-versions '1.32.0-6ubuntu4.1~sillage1' lt '1.32.0-6ubuntu4.1'
