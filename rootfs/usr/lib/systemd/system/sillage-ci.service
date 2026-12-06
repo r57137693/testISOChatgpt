@@ -1,13 +1,13 @@
 [Unit]
 Description=Vérification du démarrage live de Sillage en CI
 ConditionVirtualization=vm
-ConditionKernelCommandLine=sillage_protect=1
+ConditionKernelCommandLine=boot=casper
 After=display-manager.service NetworkManager.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/sillage/ci-live-check
-TimeoutStartSec=300
+TimeoutStartSec=590
 
 [Install]
 WantedBy=multi-user.target

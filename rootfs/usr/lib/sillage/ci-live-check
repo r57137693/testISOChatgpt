@@ -4,53 +4,149 @@ export LC_ALL=C
 
 modprobe qemu_fw_cfg 2>/dev/null || exit 0
 marker=/sys/firmware/qemu_fw_cfg/by_name/opt/org.sillage.ci/raw
-[ -r "$marker" ] && [ "$(tr -d '\000\n' < "$marker")" = 1 ] || exit 0
+[ -r "$marker" ] || exit 0
+mode=$(tr -d '\000\n' < "$marker")
+case "$mode" in bios|uefi|secure-usb|installer) ;; *) exit 0 ;; esac
 exec > /dev/ttyS0 2>&1
 trap 'echo SILLAGE_CI_FAILED' EXIT
+printf 'Mode demandé : %s\n' "$mode"
+cat /proc/cmdline
 
-set -- /sys/firmware/efi/efivars/SecureBoot-*
-[ -e "$1" ]
-[ "$(od -An -j4 -N1 -tu1 "$1" | tr -d ' ')" = 1 ]
-echo 'UEFI Secure Boot actif'
-test "$(blockdev --getro /dev/vda)" = 1
-test "$(blockdev --getro /dev/vda1)" = 1
-if findmnt --source /dev/vda1 >/dev/null; then
-    echo 'La partition témoin ne doit pas être montée.'
-    exit 1
-fi
-echo 'Disque témoin et partition en lecture seule, sans montage'
+case "$mode" in
+    bios) test ! -d /sys/firmware/efi; echo 'BIOS détecté' ;;
+    uefi|installer) test -d /sys/firmware/efi; echo 'UEFI détecté' ;;
+    secure-usb)
+        set -- /sys/firmware/efi/efivars/SecureBoot-*
+        test "$(od -An -j4 -N1 -tu1 "$1" | tr -d ' ')" = 1
+        set -- /sys/firmware/efi/efivars/SetupMode-*
+        test "$(od -An -j4 -N1 -tu1 "$1" | tr -d ' ')" = 0
+        test "$(lsblk -srno TRAN "$(findmnt -rn -o SOURCE --mountpoint /cdrom)" | awk 'NF {print; exit}')" = usb
+        echo 'UEFI Secure Boot actif et média USB confirmé' ;;
+esac
+
+for label in SILLAGE_WITNESS_A SILLAGE_WITNESS_B; do
+    part=$(readlink -e "/dev/disk/by-partlabel/$label")
+    disk=$(lsblk -dnpo PKNAME "$part")
+    test -b "$part" && test -b "$disk"
+    if findmnt --source "$part" >/dev/null; then
+        echo "Montage automatique inattendu de $part." >&2
+        exit 1
+    fi
+    if [ "$mode" != installer ]; then
+        for device in "$disk" "$part"; do
+            test "$(blockdev --getro "$device")" = 1
+            sector=$(mktemp)
+            dd if="$device" of="$sector" bs=512 count=1 status=none
+            if dd if="$sector" of="$device" bs=512 count=1 conv=notrunc 2>&1; then
+                rm -f -- "$sector"
+                echo "Écriture acceptée sur le disque témoin $device." >&2
+                exit 1
+            fi
+            rm -f -- "$sector"
+        done
+        printf '%s : disque et partition en lecture seule. Écritures refusées, aucun montage.\n' "$label"
+    else
+        test "$(blockdev --getro "$part")" = 0
+        printf '%s : disque disponible sur demande en mode Installer. Aucun montage.\n' "$label"
+    fi
+done
 test -b /dev/zram0
-if /usr/lib/sillage/calamares-visible; then
-    echo 'Calamares est accessible en mode Essayer.'
+if swapon --noheadings --show=NAME | grep -q '^/dev/[sv]d'; then
+    echo 'Swap activé sur un disque témoin.' >&2
     exit 1
 fi
+
 if ! nm-online --quiet --timeout=45; then
-    echo 'NetworkManager n’a pas établi de connexion automatique pendant le démarrage.'
     nmcli -f GENERAL.DEVICE,GENERAL.STATE,GENERAL.REASON device show || true
     exit 1
 fi
 ethernet=$(nmcli -t -f DEVICE,TYPE,STATE device status | awk -F: '$2 == "ethernet" && $3 == "connected" {print $1; exit}')
 test -n "$ethernet"
-ipv4=$(nmcli -g IP4.ADDRESS device show "$ethernet" | head -n 1)
-gateway=$(ip -4 route show default dev "$ethernet")
-lease=$(nmcli -g DHCP4.OPTION device show "$ethernet")
-printf '%s\n' "$lease" | grep -q 'dhcp_server_identifier[[:space:]]*='
-test -n "$ipv4" && test -n "$gateway"
-printf 'Ethernet NAT : %s a obtenu %s par DHCP\nRoute IPv4 : %s\n' "$ethernet" "$ipv4" "$gateway"
-http_code=$(curl -4 --fail --silent --show-error --location --retry 2 --retry-max-time 45 \
-    --connect-timeout 8 --max-time 15 --output /dev/null --write-out '%{http_code}' \
-    https://archive.ubuntu.com/ubuntu/dists/resolute/InRelease)
-test "$http_code" = 200
-printf 'Accès Internet depuis la VM : DNS et HTTPS Ubuntu (HTTP %s)\n' "$http_code"
+test -n "$(ip -4 route show default dev "$ethernet")"
+nmcli -g DHCP4.OPTION device show "$ethernet" | grep -q 'dhcp_server_identifier[[:space:]]*='
+curl -4 --fail --silent --show-error --retry 2 --max-time 25 -o /dev/null \
+    https://archive.ubuntu.com/ubuntu/dists/resolute/InRelease
+echo 'Ethernet : DHCP, route, DNS et HTTPS vérifiés'
 
-for attempt in $(seq 1 90); do
-    if pgrep -x xfce4-session >/dev/null && pgrep -x xfce4-panel >/dev/null; then
-        trap - EXIT
-        echo 'SILLAGE_LIVE_OK'
-        exit 0
-    fi
+. /etc/casper.conf
+home=$(getent passwd "$USERNAME" | cut -d: -f6)
+uid=$(id -u "$USERNAME")
+gui() {
+    runuser -u "$USERNAME" -- env LC_ALL=C DISPLAY=:0 "XAUTHORITY=$home/.Xauthority" \
+        "XDG_RUNTIME_DIR=/run/user/$uid" "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus" "$@"
+}
+for _ in $(seq 1 60); do
+    if pgrep -x xfce4-panel >/dev/null && gui xdotool getdisplaygeometry >/dev/null 2>&1; then break; fi
     sleep 2
 done
-echo 'Le bureau Xfce ne s’est pas ouvert.'
-journalctl -b -u lightdm --no-pager -n 40
-exit 1
+pgrep -x xfce4-session
+panel=$(pgrep -x xfce4-panel)
+test -n "$panel"
+gui xdotool getdisplaygeometry
+
+window() {
+    for _ in $(seq 1 35); do
+        if gui xdotool search --onlyvisible "$1" "$2" >/dev/null 2>&1; then return 0; fi
+        sleep 1
+    done
+    gui xwininfo -root -tree || true
+    return 1
+}
+
+if [ "$mode" = installer ]; then
+    /usr/lib/sillage/calamares-visible
+    if pgrep -x calamares; then echo 'Calamares a démarré sans confirmation.' >&2; exit 1; fi
+    gui sillage-install &
+    warning_pid=$!
+    window --name 'Installer Sillage OS'
+    if pgrep -x calamares; then echo 'Calamares a démarré sans confirmation.' >&2; exit 1; fi
+    gui xdotool key Escape
+    wait "$warning_pid"
+    if pgrep -x calamares; then echo 'Calamares a démarré sans confirmation.' >&2; exit 1; fi
+    echo 'Avertissement installateur ouvert puis annulé. Aucun processus Calamares.'
+else
+    if /usr/lib/sillage/calamares-visible; then exit 1; fi
+    if gui sillage-install; then exit 1; fi
+    if pgrep -x calamares; then echo 'Calamares a démarré sans confirmation.' >&2; exit 1; fi
+    echo 'Installateur bloqué depuis la session protégée.'
+fi
+
+gui xfce4-terminal --command="sh -c 'echo SILLAGE_TERMINAL_OK > /tmp/terminal-result; sleep 6'" &
+window --class xfce4-terminal
+grep -qx SILLAGE_TERMINAL_OK /tmp/terminal-result
+gui thunar "$home" &
+window --class Thunar
+gui mousepad &
+window --class mousepad
+printf '<title>Sillage Firefox CI</title><p>Sillage</p>\n' > /tmp/sillage-browser-test.html
+gui firefox file:///tmp/sillage-browser-test.html &
+window --name 'Sillage Firefox CI'
+glx=$(gui glxinfo -B)
+printf '%s\n' "$glx"
+grep -q '^OpenGL renderer string:' <<EOF
+$glx
+EOF
+gui pactl info
+sinks=$(gui pactl list short sinks)
+printf '%s\n' "$sinks"
+echo "$sinks" | grep -iE 'alsa_output.*(pci|hdmi)'
+gui aplay /usr/share/sounds/alsa/Front_Center.wav
+echo 'XFCE, terminal, Thunar, Mousepad, Firefox, OpenGL et lecture audio HDA éprouvés.'
+
+test ! -s /etc/machine-id || test "$(wc -c </etc/machine-id)" = 33
+if ss -H -ltn | awk '{ print $4 }' | grep -Ev '^(127\.|\[::1\]:)'; then
+    echo 'Port TCP en écoute hors boucle locale.' >&2
+    exit 1
+fi
+if [ "$mode" = secure-usb ]; then
+    timeout 100 apt-get -o Acquire::Retries=2 update --error-on=any
+    apt-cache policy firefox linux-generic
+    apt-get -s upgrade > /tmp/sillage-updates.txt
+    grep -E '^([0-9]+ upgraded|Inst )' /tmp/sillage-updates.txt | head -n 25 || true
+fi
+sleep 20
+test "$(pgrep -x xfce4-panel)" = "$panel"
+if pgrep -x calamares; then echo 'Calamares a démarré sans confirmation.' >&2; exit 1; fi
+trap - EXIT
+echo SILLAGE_LIVE_OK
+systemctl poweroff --no-block

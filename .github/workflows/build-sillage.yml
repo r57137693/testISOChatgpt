@@ -2,7 +2,7 @@ name: Construire Sillage
 
 on:
   push:
-    branches: [main]
+    branches: [main, sillage-0.1.2-audit]
     paths:
       - .github/workflows/build-sillage.yml
       - config/**
@@ -22,7 +22,7 @@ permissions:
 jobs:
   iso:
     runs-on: ubuntu-26.04
-    timeout-minutes: 55
+    timeout-minutes: 85
     permissions:
       contents: write
     steps:
@@ -30,37 +30,33 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Installer les outils Linux
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mmdebstrap ubuntu-keyring xorriso squashfs-tools \
             curl gpg grub-common kmod initramfs-tools-core qemu-system-x86 ovmf fdisk desktop-file-utils \
-            python3-yaml e2fsprogs zstd
+            python3-yaml e2fsprogs mtools dosfstools tesseract-ocr zstd
           df -h /var/tmp "$GITHUB_WORKSPACE"
       - name: Valider les scripts et la configuration
         run: bash scripts/check-source.sh
-      - name: Récupérer l’image déjà construite pour cette recette
-        id: image-cache
-        if: inputs.snapshot != 'current'
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: dist
-          key: sillage-iso-v1-${{ inputs.snapshot || 'pinned' }}-${{ hashFiles('config/**', 'rootfs/**', 'scripts/build.sh', 'scripts/configure-root.sh') }}
       - name: Construire l’ISO hybride
-        if: steps.image-cache.outputs.cache-hit != 'true'
         env:
-          SILLAGE_SNAPSHOT: ${{ inputs.snapshot }}
+          SILLAGE_SNAPSHOT: ${ inputs.snapshot }}
         run: sudo --preserve-env=SILLAGE_SNAPSHOT bash scripts/build.sh
-      - name: Conserver l’image pour les prochains essais de démarrage
-        if: inputs.snapshot != 'current' && steps.image-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: dist
-          key: ${{ steps.image-cache.outputs.cache-primary-key }}
-      - name: Tester Secure Boot, DHCP en NAT, Internet et la protection des disques
+      - name: Vérifier l’empreinte de l’image
         run: |
-          (cd dist && sha256sum -c ./*.iso.sha256)
-          bash scripts/test-iso.sh dist/sillage-*-amd64.iso
+          cd dist
+          sha256sum -c ./*.iso.sha256
+          cat ./*.iso.sha256
+      - name: Tester en VM le démarrage, l’installateur et la protection des disques
+        run: |
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+          status=0
+          for mode in bios uefi secure-usb installer; do
+            bash scripts/test-iso.sh dist/sillage-*-amd64.iso "dist/$mode.log" "$mode" || status=1
+          done
+          exit "$status"
       - name: Déposer l’ISO dans un brouillon de version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -69,7 +65,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Sillage-journaux-UEFI
-          path: dist/uefi-boot.log*
+          name: Sillage-journaux-validation
+          path: dist/*.log*
           if-no-files-found: ignore
           retention-days: 7

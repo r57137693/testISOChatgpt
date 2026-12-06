@@ -23,7 +23,7 @@ install -d "$root/etc/apt/keyrings"
 
 mozilla_key="$root/etc/apt/keyrings/packages.mozilla.org.asc"
 curl --fail --location --retry 4 --silent --show-error https://packages.mozilla.org/apt/repo-signing-key.gpg > "$mozilla_key"
-fingerprint=$(gpg --batch --with-colons --show-keys "$mozilla_key" | awk -F: '$1 == "fpr" && !found++ {print $10}')
+fingerprint=$(gpg --batch --with-colons --show-keys "$mozilla_key" | awk -F: '$1=="pub" {primary=1} $1=="fpr" && primary {print $10; primary=0}')
 test "$fingerprint" = 35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3
 chmod 0644 "$mozilla_key"
 
@@ -60,5 +60,10 @@ printf 'Sillage %s\n' "$SILLAGE_VERSION" > "$root/etc/sillage-release"
 rm -f "$root/etc/resolv.conf"
 ln -s /run/systemd/resolve/stub-resolv.conf "$root/etc/resolv.conf"
 : > "$root/etc/machine-id"
+# Aucune identité de service ou clé machine générée en chroot n’est distribuée.
+rm -f -- "$root"/etc/ssl/private/ssl-cert-snakeoil.key "$root"/etc/ssl/certs/ssl-cert-snakeoil.pem \
+    "$root"/var/lib/shim-signed/mok/MOK.priv "$root"/var/lib/shim-signed/mok/MOK.der \
+    "$root"/var/lib/dkms/mok.key "$root"/var/lib/dkms/mok.pub
+find "$root/var/log" -xdev -type f -exec truncate -s 0 {} +
 rm -f "$root/var/lib/dbus/machine-id" "$root/var/lib/systemd/random-seed"
 ln -s /etc/machine-id "$root/var/lib/dbus/machine-id"

@@ -6,4 +6,10 @@ if ! /usr/lib/sillage/calamares-visible; then
     exit 1
 fi
 
+# Cet avertissement précède le récapitulatif et la confirmation de Calamares.
+zenity --question --default-cancel --no-markup \
+    --title="Installer Sillage OS" \
+    --text="L’installation peut effacer les partitions ou les données du disque que tu sélectionneras. Sauvegarde tes fichiers et relis le récapitulatif de Calamares avant de confirmer l’installation." \
+    --ok-label="Ouvrir Calamares" --cancel-label="Annuler" || exit 0
+
 exec sudo -n --preserve-env=DISPLAY,XAUTHORITY,LANG,LC_ALL /usr/bin/calamares

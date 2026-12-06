@@ -5,7 +5,7 @@ if [ "${1:-}" = prereqs ]; then
 fi
 
 case " $(cat /proc/cmdline) " in *' boot=casper '*) ;; *) exit 0 ;; esac
-case " $(cat /proc/cmdline) " in *' sillage_protect=1 '*) ;; *) exit 0 ;; esac
+case " $(cat /proc/cmdline) " in *' sillage_install=1 '*) exit 0 ;; esac
 
 . /scripts/functions
 stop_protected_boot() {

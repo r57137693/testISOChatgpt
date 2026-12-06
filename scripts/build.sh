@@ -89,8 +89,8 @@ install -m 0644 "${kernels[0]}" "$stage/casper/vmlinuz"
 install -m 0644 "$root/boot/initrd.img-$kernel" "$stage/casper/initrd"
 chroot "$root" dpkg-query -W -f='${Package}\t${Version}\n' | sort > "$stage/casper/filesystem.manifest"
 du -sx --block-size=1 "$root" | cut -f1 > "$stage/casper/filesystem.size"
-echo '==> Compression SquashFS en Zstandard'
-mksquashfs "$root" "$stage/casper/filesystem.squashfs" -noappend -comp zstd -Xcompression-level 10 \
+echo '==> Compression SquashFS XZ pour la diffusion GitHub'
+mksquashfs "$root" "$stage/casper/filesystem.squashfs" -noappend -comp xz -b 1M \
     -processors "${SILLAGE_SQUASHFS_JOBS:-4}" -no-progress
 rm -rf -- "$root"
 
@@ -106,7 +106,7 @@ echo "Sillage $SILLAGE_VERSION amd64" > "$stage/.disk/info"
 name="sillage-$SILLAGE_VERSION-amd64.iso"
 iso="$work/$name"
 xorriso -abort_on FAILURE -indev "$bootstrap" -outdev "$iso" \
-    -overwrite on -rm_r /casper /.disk -- \
+    -overwrite on -rm_r /casper /.disk /pool /dists -- \
     -map "$stage/casper" /casper \
     -map "$stage/boot/grub/grub.cfg" /boot/grub/grub.cfg \
     -map "$stage/boot/grub/grub.cfg" /boot/grub/loopback.cfg \
