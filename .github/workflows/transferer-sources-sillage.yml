@@ -16,11 +16,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: c015169c7b255c3a09872ce5a98b0dc8a3783aa0
+          ref: 8ce8fe22f682320d94175cebecb660642aa17476
       - name: Récupérer les fichiers exacts du candidat GitHub
         env:
           GH_TOKEN: ${{ github.token }}
-          CANDIDATE_RUN: "47658178940"
+          CANDIDATE_RUN: "47659121025"
         run: |
           set -o pipefail
           mkdir candidat
@@ -82,16 +82,26 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases/471202138" > candidat/source.json
           gh api "repos/$GITHUB_REPOSITORY/releases/$CANDIDATE_RELEASE" > candidat/target.json
           for release in candidat/{source,target}.json; do jq -e '.draft == true' "$release"; done
-          manifest='.assets[] | select(.name == "filesystem.manifest") | .digest'
-          test "$(jq -er "$manifest" candidat/source.json)" = "$(jq -er "$manifest" candidat/target.json)"
-          jq -er '.assets[] | select(.name == "paquets.tsv") | .digest' candidat/source.json |
-            grep -Fx "sha256:$(sha256sum rapport/paquets.tsv | cut -d ' ' -f1)"
+          id=$(jq -er '.assets[] | select(.name == "paquets.tsv") | .id' candidat/source.json)
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > candidat/paquets-source.tsv
+          digest=$(jq -er '.assets[] | select(.name == "paquets.tsv") | .digest' candidat/source.json)
+          printf '%s  %s\n' "${digest#sha256:}" candidat/paquets-source.tsv | sha256sum --check
+          for file in candidat/paquets-source.tsv rapport/paquets.tsv; do
+            awk -F '\t' '$3 != "lightdm"' "$file" | LC_ALL=C sort > "$file.sans-lightdm"
+          done
+          cmp candidat/paquets-source.tsv.sans-lightdm rapport/paquets.tsv.sans-lightdm
+          awk -F '\t' '$3 == "lightdm" {seen++; if ($4 != "1.32.0-6ubuntu4.1~sillage1") invalid=1}
+            END { exit !(seen && !invalid) }' rapport/paquets.tsv
+          jq -e 'any(.assets[]; .name == "lightdm-source.sha256" and .state == "uploaded")
+                 and any(.assets[]; .name == "lightdm_1.32.0-6ubuntu4.1~sillage1.dsc" and .state == "uploaded")' candidat/target.json >/dev/null
+          cp rapport/paquets.tsv candidat/paquets-et-demarrage.tsv
+          printf 'grub-efi-amd64-unsigned\t2.14-2ubuntu1\tgrub2-unsigned\t2.14-2ubuntu1\nshim\t15.8-0ubuntu2\tshim\t15.8-0ubuntu2\n' >> candidat/paquets-et-demarrage.tsv
           upload=$(jq -er '.upload_url | split("{")[0]' candidat/target.json)
           [[ "$upload" == "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$CANDIDATE_RELEASE/assets" ]]
           mkdir sources
-          jq -r '.assets[] | select(.name | test("^(sillage-0[.]1[.]2-sources-ubuntu[.]tar[.]zst[.]part-[0-9]{3}|SOURCES(-ARCHIVES)?[.]SHA256|sources-(a-verifier|externes)[.]tsv|paquets(-et-demarrage)?[.]tsv)$")) |
+          jq -r '.assets[] | select(.name | test("^(sillage-0[.]1[.]2-sources-ubuntu[.]tar[.]zst[.]part-[0-9]{3}|SOURCES(-ARCHIVES)?[.]SHA256|sources-(a-verifier|externes)[.]tsv)$")) |
             [.id,.name,.size,.digest] | @tsv' candidat/source.json > sources/index.tsv
-          test "$(wc -l < sources/index.tsv)" -eq 8
+          test "$(wc -l < sources/index.tsv)" -eq 6
           cd sources
           while IFS=$'\t' read -r id name size digest; do
             for attempt in 1 2 3; do
@@ -107,3 +117,11 @@ jobs:
               jq -e --arg digest "$digest" '.state == "uploaded" and .digest == $digest'
             rm -- "$name"
           done < index.tsv
+          for file in ../rapport/paquets.tsv ../candidat/paquets-et-demarrage.tsv; do
+            name=$(basename -- "$file")
+            digest="sha256:$(sha256sum "$file" | cut -d ' ' -f1)"
+            curl --fail-with-body --silent --show-error --retry 2 -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+              --data-binary "@$file" "$upload?name=$name" |
+              jq -e --arg digest "$digest" '.state == "uploaded" and .digest == $digest'
+          done
