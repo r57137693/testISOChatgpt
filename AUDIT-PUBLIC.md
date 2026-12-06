@@ -38,6 +38,21 @@ Secure Boot dépend des clés et révocations propres à la machine. La réussit
 
 Le test de la GTX 950M, de PRIME, du rendu Intel et AMD natif, du Wi-Fi, du Bluetooth, de la sortie audio et de la veille exige du matériel physique. Le rendu logiciel et le réseau NAT de QEMU servent de tests distincts. Consulte [le guide d’essai](GUIDE-PUBLIC.md) et [l’inventaire des licences](LICENCES.md).
 
-## Candidat 0.1.2
+## Candidats 0.1.2
 
-Le [workflow de construction et de validation](https://github.com/r57137693/testISOChatgpt/actions/runs/47652792028) et la préparation des sources correspondantes sont en cours. Les modifications de cette recette concernent les paquets de sécurité, la protection des disques, le compte Live, la confirmation de Calamares, les fichiers de démarrage hérités et l’outillage de vérification. La diffusion dépend des résultats réels.
+Le premier candidat 0.1.2 a été téléchargé sous forme de deux fichiers depuis son brouillon GitHub. Son SHA‑256 reconstitué est `86f1faf0ea2d04c5382bd50f06def5ef99f42795acee281cff07288befd93ddc`. Son inventaire confirme la présence de Firefox 161.0.1, d’OpenSSL 3.5.5-1ubuntu3.8 et du pilote NVIDIA 580.196.07 empaqueté par Ubuntu.
+
+Les essais indépendants ont atteint le noyau en BIOS, en UEFI et en UEFI Secure Boot sur une clé USB émulée. Dans les trois modes d’essai, quatre tentatives d’écriture par session ont été refusées par le noyau sur les deux disques témoins et leurs partitions. Les deux partitions contenaient un fichier témoin. Le DHCP, le DNS, le HTTPS et le démarrage de Xfce ont été observés. Le scénario complet est resté en échec avant le contrôle final de l’empreinte des disques et les tests applicatifs. Le contrôle NetworkManager s’exécutait sous l’identité graphique de test hors de la session d’ouverture de XFCE.
+
+Le mode Installer a été sélectionné depuis le menu GRUB UEFI. Il a atteint Xfce et les disques sont restés démontés. La première boîte d’avertissement a échoué avec `This option is not available. Please see --help for all possible usages.`. Les journaux n’ont enregistré aucun démarrage de Calamares et le test du parcours est resté en échec.
+
+La recette suivante corrige le contrôle des autorisations sur le processus de la vraie session graphique, reconnaît les fins de ligne de la console série et exige la sélection explicite d’**Ouvrir Calamares**. Le nouveau dialogue a été ouvert et annulé sous Xvfb avec Zenity 4.2.1. La recette compacte aussi le média en conservant une seule copie de l’initramfs Live et en prévoyant sa recréation dans le système installé. Un candidat intermédiaire est descendu à 2 130 313 216 octets et a pu être joint sous forme d’un seul fichier GitHub. L’image issue du dernier correctif doit passer sa propre validation.
+
+La collecte des sources du premier candidat a traité 606 versions, vérifié l’empreinte de 1 874 fichiers de source et inventorié cinq références externes exactes. Les archives sont jointes au brouillon GitHub en deux parties. Elles ne seront associées à l’image corrigée qu’après comparaison des manifestes réels.
+
+- [Tests du candidat intermédiaire](https://github.com/r57137693/testISOChatgpt/actions/runs/47654339279)
+- [Contrôle du dialogue sous Xvfb](https://github.com/r57137693/testISOChatgpt/actions/runs/47656064954)
+- [Provenance et collecte des sources](https://github.com/r57137693/testISOChatgpt/actions/runs/47654930837)
+- [Compilation de l’image corrigée](https://github.com/r57137693/testISOChatgpt/actions/runs/47655900149)
+- [Contrôle des fichiers téléchargés depuis GitHub](https://github.com/r57137693/testISOChatgpt/actions/runs/47655952505)
+- [Matrice QEMU du candidat corrigé](https://github.com/r57137693/testISOChatgpt/actions/runs/47655952459)
