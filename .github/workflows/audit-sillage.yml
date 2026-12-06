@@ -8,7 +8,7 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -28,42 +28,30 @@ jobs:
           cd original
           cat sillage-0.1.1-amd64.iso.part-* > sillage-0.1.1-amd64.iso
           sha256sum -c sillage-0.1.1-amd64.iso.sha256
+          cat sillage-0.1.1-amd64.iso.sha256
           rm sillage-0.1.1-amd64.iso.part-*
       - name: Outils
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xorriso squashfs-tools initramfs-tools-core kmod qemu-system-x86 ovmf fdisk e2fsprogs gitleaks
+          sudo apt-get install -y --no-install-recommends xorriso squashfs-tools initramfs-tools-core kmod qemu-system-x86 ovmf fdisk e2fsprogs gitleaks libcap2-bin binutils sbsigntool openscap-scanner bzip2
       - name: Examiner le média et ses systèmes de fichiers
         run: |
-          set -o pipefail
-          mkdir -p rapport
-          iso="$PWD/original/sillage-0.1.1-amd64.iso"
-          xorriso -indev "$iso" -report_el_torito plain -report_system_area plain 2>&1 | tee rapport/boot-layout.txt
-          xorriso -indev "$iso" -find / -type f -exec lsdl -- 2>&1 | tee rapport/iso-tree.txt
-          xorriso -osirrox on -indev "$iso" -extract /casper/filesystem.squashfs filesystem.squashfs -extract /casper/initrd initrd
-          lsinitramfs initrd > rapport/initramfs-files.txt
-          sudo unmkinitramfs initrd initrd-root
-          sudo unsquashfs -quiet -strict-errors -no-progress -processors 3 -d fs filesystem.squashfs
-          sudo find fs/etc fs/var/lib fs/root fs/home initrd-root -type f \( -name '*.key' -o -name '*.priv' -o -name '*.p12' -o -name '*.pfx' -o -name '*_host_*_key' -o -name 'id_rsa' -o -name 'id_ed25519' -o -name 'auth.conf' -o -name 'credentials' \) | sort | tee rapport/key-paths.txt
-          sudo chroot fs dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' | sort > rapport/packages.tsv
-          sudo chroot fs systemctl list-unit-files --no-pager --state=enabled,enabled-runtime | tee rapport/enabled-units.txt
-          sudo find fs -xdev -type f -perm /6000 -printf '%m %P\n' | sort > rapport/privileged-files.txt
-          sudo find fs -xdev -type f -name copyright -printf '%P\n' | sort > rapport/license-files.txt
-          for p in firefo nvidia linux-image linux-firmware whoopsie apport openssh-server landscape ubuntu-report popularity-contest motd; do
-            grep -i "^$p" rapport/packages.tsv || true
-          done
-          sudo sed -n '1,120p' fs/etc/passwd
-          sudo ls -ld fs/root fs/home fs/etc/ssl/private fs/etc/sudoers.d
-          sudo find fs/var/lib/shim-signed fs/var/lib/dkms -maxdepth 3 -type f -printf '%P\n' 2>/dev/null || true
+          sudo bash scripts/audit-iso.sh original/sillage-0.1.1-amd64.iso rapport
       - name: Examiner l’historique Git
+        if: always()
         env:
           GITLEAKS_ENABLE_COMMENTS: "false"
         run: |
           echo "Commits analysables : $(git rev-list --all --count)"
-          echo "Adresses d’auteur hors alias GitHub, décompte uniquement : $(git log --all --format=%ae | sort -u | awk '!/@users\\.noreply\\.github\\.com$/ {n++} END {print n+0}')"
-          gitleaks git --log-opts='--all' --redact=100 --exit-code 0 --no-banner > rapport/gitleaks-git.log 2>&1
+          echo "Adresses d’auteur hors alias GitHub, décompte uniquement : $(git log --all --format=%ae | sort -u | awk '!/@users[.]noreply[.]github[.]com$/ {n++} END {print n+0}')"
+          if gitleaks git --help >/dev/null 2>&1; then
+            gitleaks git --log-opts='--all' --redact --exit-code 0 --no-banner > rapport/gitleaks-git.log 2>&1
+          else
+            gitleaks detect --source . --log-opts='--all' --redact --exit-code 0 --no-banner > rapport/gitleaks-git.log 2>&1
+          fi
           tail -n 8 rapport/gitleaks-git.log
       - name: Refaire le test de la session Live originale
+        if: always()
         run: bash scripts/test-iso.sh original/sillage-0.1.1-amd64.iso rapport/uefi.log
       - name: Joindre les preuves
         if: always()
