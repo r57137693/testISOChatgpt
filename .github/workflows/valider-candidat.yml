@@ -35,7 +35,7 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" > candidat/releases.json
             jq -e --arg tag "$tag" --arg image "$image" \
               '.[] | select(.tag_name == $tag and .draft and any(.assets[]; .name == ($image + ".sha256") and .state == "uploaded") and
-              (any(.assets[]; .name == $image and .state == "uploaded") or any(.assets[]; .name == ($image + ".part-001") and .state == "uploaded")))' \
+              (any(.assets[]; .name == $image and .state == "uploaded") or (any(.assets[]; .name == ($image + ".part-000") and .state == "uploaded") and any(.assets[]; .name == ($image + ".part-001") and .state == "uploaded"))))' \
               candidat/releases.json > candidat/brouillon.json && break
             status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" --jq .status)
             if [[ $status == completed ]]; then echo "Candidat terminé sans fichier complet." >&2; exit 1; fi
