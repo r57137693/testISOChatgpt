@@ -59,7 +59,7 @@ find efi -type f -iname '*.efi' -print0 | while IFS= read -r -d '' bin; do
 done > "$report/signatures-demarrage.txt"
 for glob in fs/usr/share/doc/nvidia* fs/usr/share/doc/linux-modules-nvidia* fs/usr/share/doc/libnvidia*; do
     [[ -e "$glob/copyright" ]] || continue
-    grep -Ei 'NVIDIA Software License and Distribution Agreement|Exception for Linux|may be copied and redistributed|redistribut[ei]|redistribution' "$glob/copyright" \
+    grep -Ei -C2 'Linux/FreeBSD Exception|Exception for Linux|may be copied and redistributed' "$glob/copyright" \
       | head -n 25 >> "$report/nvidia-licence-extraits.txt" || true
 done
 mkdir -p fs/tmp
@@ -73,12 +73,22 @@ if grep -q '^ID=sillage$' fs/etc/os-release; then
     sed -i -E 's/^ID=sillage$/ID=ubuntu/;s/^VERSION_ID=.*/VERSION_ID="26.04"/' fs/etc/os-release
 fi
 oval_status=0
-oscap-chroot "$PWD/fs" oval eval --results /tmp/sillage-usn-results.xml --report /tmp/sillage-usn.html /tmp/sillage-usn.xml \
+OSCAP_PROBE_ROOT="$PWD/fs" oscap oval eval --results "$report/ubuntu-usn-results.xml" \
+    --report "$report/ubuntu-usn.html" fs/tmp/sillage-usn.xml \
     > "$report/ubuntu-oval.log" 2>&1 || oval_status=$?
 printf 'État OpenSCAP : %s\n' "$oval_status" | tee -a "$report/ubuntu-oval-environnement.txt"
-for suffix in '-results.xml' '.html'; do
-    if [[ -s fs/tmp/sillage-usn$suffix ]]; then mv "fs/tmp/sillage-usn$suffix" "$report/ubuntu-usn$suffix"; fi
-done
 python3 "$here/audit-contenu.py" "$work" "$report"
-grep -E '^(true|false|error|unknown|not evaluated|not applicable)|Result' "$report/ubuntu-oval.log" | tail -n 4 || true
+if [[ -s "$report/ubuntu-usn-results.xml" ]]; then
+    python3 "$here/audit-usn.py" "$work/fs/tmp/sillage-usn.xml" "$report"
+else
+    tail -n 15 "$report/ubuntu-oval.log" >&2
+fi
+printf '\nSignatures des binaires EFI visibles\n'
+sed -n '1,120p' "$report/signatures-demarrage.txt"
+printf '\nComptes et paramètres de session\n'
+cat "$report/comptes.txt" "$report/parametres-live.txt"
+printf '\nExtraits des conditions NVIDIA\n'
+if [[ -f "$report/nvidia-licence-extraits.txt" ]]; then
+    sort -u "$report/nvidia-licence-extraits.txt" | head -n 35 || true
+fi
 test "$oval_status" -eq 0 || test "$oval_status" -eq 2

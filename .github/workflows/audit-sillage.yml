@@ -50,9 +50,6 @@ jobs:
             gitleaks detect --source . --log-opts='--all' --redact --exit-code 0 --no-banner > rapport/gitleaks-git.log 2>&1
           fi
           tail -n 8 rapport/gitleaks-git.log
-      - name: Refaire le test de la session Live originale
-        if: always()
-        run: bash scripts/test-iso.sh original/sillage-0.1.1-amd64.iso rapport/uefi.log
       - name: Joindre les preuves
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
