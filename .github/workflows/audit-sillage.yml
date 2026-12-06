@@ -4,18 +4,27 @@ on:
     branches: [audit-sillage-public]
     paths: [.github/workflows/audit-sillage.yml]
 permissions:
-  contents: read
+  contents: write
 jobs:
   audit:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - name: Récupérer le brouillon original
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p original
-          gh release download 'sillage-0.1.1-build-45252347250-1' --repo "$GITHUB_REPOSITORY" --dir original
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/784345193" > "original/sillage-0.1.1-amd64.iso.part-000"
+          test "$(stat -c %s 'original/sillage-0.1.1-amd64.iso.part-000')" = 1992294400
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/784345199" > "original/sillage-0.1.1-amd64.iso.part-001"
+          test "$(stat -c %s 'original/sillage-0.1.1-amd64.iso.part-001')" = 506462208
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/784345194" > "original/sillage-0.1.1-amd64.iso.sha256"
+          test "$(stat -c %s 'original/sillage-0.1.1-amd64.iso.sha256')" = 90
           cd original
           cat sillage-0.1.1-amd64.iso.part-* > sillage-0.1.1-amd64.iso
           sha256sum -c sillage-0.1.1-amd64.iso.sha256
@@ -23,7 +32,7 @@ jobs:
       - name: Outils
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xorriso squashfs-tools initramfs-tools-core kmod
+          sudo apt-get install -y --no-install-recommends xorriso squashfs-tools initramfs-tools-core kmod qemu-system-x86 ovmf fdisk e2fsprogs gitleaks
       - name: Examiner le média et ses systèmes de fichiers
         run: |
           set -o pipefail
@@ -46,6 +55,16 @@ jobs:
           sudo sed -n '1,120p' fs/etc/passwd
           sudo ls -ld fs/root fs/home fs/etc/ssl/private fs/etc/sudoers.d
           sudo find fs/var/lib/shim-signed fs/var/lib/dkms -maxdepth 3 -type f -printf '%P\n' 2>/dev/null || true
+      - name: Examiner l’historique Git
+        env:
+          GITLEAKS_ENABLE_COMMENTS: "false"
+        run: |
+          echo "Commits analysables : $(git rev-list --all --count)"
+          echo "Adresses d’auteur hors alias GitHub, décompte uniquement : $(git log --all --format=%ae | sort -u | awk '!/@users\\.noreply\\.github\\.com$/ {n++} END {print n+0}')"
+          gitleaks git --log-opts='--all' --redact=100 --exit-code 0 --no-banner > rapport/gitleaks-git.log 2>&1
+          tail -n 8 rapport/gitleaks-git.log
+      - name: Refaire le test de la session Live originale
+        run: bash scripts/test-iso.sh original/sillage-0.1.1-amd64.iso rapport/uefi.log
       - name: Joindre les preuves
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
