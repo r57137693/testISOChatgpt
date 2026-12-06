@@ -63,7 +63,7 @@ vm_pid=$!
 
 # Sélection du vrai menu GRUB pour le test de l'avertissement de l'installateur.
 if [[ $mode == installer ]]; then
-    python3 scripts/select-installer.py "$work/monitor.sock" "$work/menu.ppm"
+    python3 scripts/select-installer.py "$work/monitor.sock" "$log"
 fi
 
 for ((attempt=0; attempt<220; attempt++)); do

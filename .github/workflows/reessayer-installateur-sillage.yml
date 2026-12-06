@@ -1,4 +1,4 @@
-name: Vérifier le mode Installer et l’arrêt sur l’ISO téléchargée
+name: Vérifier le mode Installer via la console série du vrai menu GRUB
 on:
   push:
     branches: [audit-sillage-public]
