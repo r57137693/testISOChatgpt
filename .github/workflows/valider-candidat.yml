@@ -21,11 +21,11 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: b162a422e44956abd8c4f58c658d0703e082be95
+          ref: ccc4c760a8e5f90b69ed74e31e2bc2a5a2098562
       - name: Récupérer les fichiers exacts du candidat GitHub
         env:
           GH_TOKEN: ${{ github.token }}
-          CANDIDATE_RUN: "47655705165"
+          CANDIDATE_RUN: "47655900149"
         run: |
           set -o pipefail
           mkdir candidat
