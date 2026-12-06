@@ -1,0 +1,97 @@
+name: Préparer les sources et vérifier le brouillon Sillage 0.1.2
+on:
+  push:
+    branches: [audit-sillage-public]
+    paths: [.github/workflows/conformite-candidat.yml]
+permissions:
+  contents: read
+jobs:
+  sources:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 50
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Récupérer les fichiers exacts du candidat GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: "47652792028"
+        run: |
+          set -o pipefail
+          mkdir candidat
+          tag="sillage-0.1.2-build-$CANDIDATE_RUN-1"
+          image=sillage-0.1.2-amd64.iso
+          for i in {1..100}; do
+            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" > candidat/releases.json
+            jq -e --arg tag "$tag" --arg image "$image" \
+              '.[] | select(.tag_name == $tag and .draft and any(.assets[]; .name == ($image + ".sha256") and .state == "uploaded") and
+              (any(.assets[]; .name == $image and .state == "uploaded") or any(.assets[]; .name == ($image + ".part-001") and .state == "uploaded")))' \
+              candidat/releases.json > candidat/brouillon.json && break
+            status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" --jq .status)
+            if [[ $status == completed ]]; then echo "Candidat terminé sans fichier complet." >&2; exit 1; fi
+            sleep 10
+          done
+          test -s candidat/brouillon.json
+          printf 'CANDIDATE_RELEASE=%s\n' "$(jq -r .id candidat/brouillon.json)" >> "$GITHUB_ENV"
+          cd candidat
+          jq -r --arg image "$image" \
+              '.assets[] | select(.name == $image or .name == ($image + ".sha256") or (.name | startswith($image + ".part-"))) | [.id,.name,.size,.digest] | @tsv' \
+              brouillon.json | while IFS=$'\t' read -r id name size digest; do
+            [[ $name =~ ^sillage-0\.1\.2-amd64\.iso(\.sha256|\.part-[0-9]{3})?$ ]]
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$name"
+            test "$(stat -c %s "$name")" = "$size"
+            [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf '%s  %s\n' "${digest#sha256:}" "$name" | sha256sum --check
+          done
+          if [[ ! -s "$image" ]]; then
+            cat "$image".part-* > "$image"
+            rm -- "$image".part-*
+          fi
+          sha256sum -c "$image.sha256"
+          cat "$image.sha256"
+      - name: Lire l’inventaire réel et récupérer les sources exactes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends squashfs-tools xorriso python3-debian zstd
+          mkdir inventaire
+          xorriso -abort_on FAILURE -osirrox on -indev candidat/sillage-0.1.2-amd64.iso \
+            -extract /casper/filesystem.squashfs inventaire/filesystem.squashfs
+          rm -- candidat/sillage-0.1.2-amd64.iso
+          unsquashfs -strict-errors -quiet -no-progress -d inventaire/fs inventaire/filesystem.squashfs var/lib/dpkg/status
+          rm -- inventaire/filesystem.squashfs
+          dpkg-query --admindir="$PWD/inventaire/fs/var/lib/dpkg" \
+            -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' | sort > inventaire/paquets.tsv
+          grep -E '^(firefox|openssl|libssl3t64|linux-image-|grub-efi-amd64-signed|shim-signed|nvidia-driver-580)[[:space:]]' inventaire/paquets.tsv || true
+          python3 scripts/collecte-sources.py inventaire/paquets.tsv 20261206T000000Z correspondance
+          (cd correspondance && sha256sum --quiet --check SOURCES.SHA256)
+      - name: Préparer les archives de sources vérifiées
+        run: |
+          set -o pipefail
+          mkdir publication
+          cp inventaire/paquets.tsv correspondance/{SOURCES.SHA256,sources-externes.tsv,sources-a-verifier.tsv} publication/
+          (cd correspondance && tar --sort=name -cf - sources SOURCES.SHA256) | zstd -q -T0 -1 |
+            split -b 1900M -d -a 3 - publication/sillage-0.1.2-sources-ubuntu.tar.zst.part-
+          (cd publication && sha256sum sillage-0.1.2-sources-ubuntu.tar.zst.part-* > SOURCES-ARCHIVES.SHA256)
+          ls -lh publication
+      - name: Joindre les sources vérifiées au même brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          actual=$(gh api "repos/$GITHUB_REPOSITORY/releases/$CANDIDATE_RELEASE")
+          jq -e '.draft == true' <<< "$actual" >/dev/null
+          upload=$(jq -er '.upload_url | split("{")[0]' <<< "$actual")
+          [[ "$upload" == "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$CANDIDATE_RELEASE/assets" ]]
+          for file in publication/*; do
+            name="$(basename -- "$file")"
+            digest="$(sha256sum "$file" | cut -d ' ' -f1)"
+            curl --fail-with-body --silent --show-error --retry 2 --request POST \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+              --data-binary "@$file" "$upload?name=$name" |
+              jq -e --arg digest "sha256:$digest" '.state == "uploaded" and .digest == $digest'
+            printf 'Pièce jointe vérifiée : %s\n' "$name"
+          done
