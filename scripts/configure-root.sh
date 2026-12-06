@@ -9,6 +9,22 @@ if [[ -f $vendor_network_config ]]; then
     grep -E '^[[:space:]]*unmanaged-devices[[:space:]]*=' "$vendor_network_config" || true
 fi
 cp -a "$repo/rootfs/." "$root/"
+
+# Réutiliser les versions construites dans l’environnement Ubuntu 26.04.
+# Les autres paquets et leur résolution APT restent issus des archives Ubuntu.
+install -d "$root/tmp/sillage-lightdm"
+lightdm_packages=()
+for deb in "$SILLAGE_LIGHTDM_DIR"/*.deb; do
+    package=$(dpkg-deb -f "$deb" Package)
+    if chroot "$root" dpkg-query -W -f='${db:Status-Status}\n' "$package" 2>/dev/null | grep -qx installed; then
+        path="/tmp/sillage-lightdm/$(basename -- "$deb")"
+        install -m 0644 "$deb" "$root$path"
+        lightdm_packages+=("$path")
+    fi
+done
+[[ ${#lightdm_packages[@]} -gt 0 ]]
+chroot "$root" env DEBIAN_FRONTEND=noninteractive dpkg -i "${lightdm_packages[@]}"
+rm -rf -- "$root/tmp/sillage-lightdm"
 network_config=$(chroot "$root" NetworkManager --print-config)
 printf '%s\n' "$network_config" | grep -E '^\[keyfile\]|^unmanaged-devices[[:space:]]*=' || true
 if grep -Eq '^unmanaged-devices[[:space:]]*=[[:space:]]*[^[:space:]]' <<< "$network_config"; then

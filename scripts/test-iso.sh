@@ -5,6 +5,7 @@ export LC_ALL=C
 iso=$(realpath -- "${1:?Usage: scripts/test-iso.sh ISO [journal] [bios|uefi|secure-usb|installer]}")
 log=$(realpath -m -- "${2:-$(dirname -- "$iso")/secure-usb.log}")
 mode="${3:-secure-usb}"
+carriage_return=$(printf '\r')
 test -s "$iso"
 mkdir -p -- "$(dirname -- "$log")"
 work=$(mktemp -d)
@@ -66,7 +67,7 @@ if [[ $mode == installer ]]; then
 fi
 
 for ((attempt=0; attempt<220; attempt++)); do
-    if grep -qx SILLAGE_LIVE_OK "$log"; then
+    if grep -qx -e SILLAGE_LIVE_OK -e "SILLAGE_LIVE_OK$carriage_return" "$log"; then
         for ((stop=0; stop<30; stop++)); do
             kill -0 "$vm_pid" 2>/dev/null || break
             sleep 1
@@ -79,7 +80,7 @@ for ((attempt=0; attempt<220; attempt++)); do
         cat "$log"
         exit 0
     fi
-    if grep -qx SILLAGE_CI_FAILED "$log" || ! kill -0 "$vm_pid" 2>/dev/null; then break; fi
+    if grep -qx -e SILLAGE_CI_FAILED -e "SILLAGE_CI_FAILED$carriage_return" "$log" || ! kill -0 "$vm_pid" 2>/dev/null; then break; fi
     sleep 3
 done
 cat "$log.qemu" "$log" >&2

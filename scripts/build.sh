@@ -12,6 +12,9 @@ for dependency in mmdebstrap xorriso mksquashfs modinfo curl gpg grub-script-che
     command -v "$dependency" >/dev/null || { echo "Outil manquant : $dependency" >&2; exit 1; }
 done
 export SILLAGE_REPO="$repo"
+lightdm_source=$(realpath -- "${SILLAGE_LIGHTDM_DIR:?Recompiler LightDM avec scripts/compile-lightdm.sh et préciser le chemin des paquets.}")
+(cd "$lightdm_source" && sha256sum --strict --check lightdm-build.sha256)
+export SILLAGE_LIGHTDM_DIR="$lightdm_source"
 export SILLAGE_VERSION UBUNTU_SUITE
 snapshot=${SILLAGE_SNAPSHOT:-$DEFAULT_APT_SNAPSHOT}
 [[ $snapshot == current || $snapshot =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || {
@@ -69,6 +72,8 @@ mmdebstrap --mode=root --format=directory --variant=minbase --architectures=amd6
 mapfile -t kernels < <(find "$root/boot" -maxdepth 1 -type f -name 'vmlinuz-*-generic' | sort -V)
 [[ ${#kernels[@]} == 1 ]] || { echo 'Le build attend un seul noyau Ubuntu generic.' >&2; exit 1; }
 kernel=${kernels[0]##*/vmlinuz-}
+lightdm_version=$(chroot "$root" dpkg-query -W -f='${Version}' lightdm)
+[[ $lightdm_version == '1.32.0-6ubuntu4.1~sillage1' ]]
 test -s "$root/boot/initrd.img-$kernel"
 signer=$(modinfo -b "$root" -k "$kernel" -F signer nvidia)
 [[ -n $signer ]] || { echo 'Le module NVIDIA du noyau ISO doit être signé.' >&2; exit 1; }
@@ -86,11 +91,13 @@ install -m 0644 "${uuid_configs[0]}" "$stage/.disk/casper-uuid-generic"
 rm -rf -- "$work/initrd-extract"
 
 install -m 0644 "${kernels[0]}" "$stage/casper/vmlinuz"
+# Le chargeur lit l’initramfs sur le média. L’installation le recrée pour sa racine.
 install -m 0644 "$root/boot/initrd.img-$kernel" "$stage/casper/initrd"
+rm -- "$root/boot/initrd.img-$kernel"
 chroot "$root" dpkg-query -W -f='${Package}\t${Version}\n' | sort > "$stage/casper/filesystem.manifest"
 du -sx --block-size=1 "$root" | cut -f1 > "$stage/casper/filesystem.size"
 echo '==> Compression SquashFS XZ pour la diffusion GitHub'
-mksquashfs "$root" "$stage/casper/filesystem.squashfs" -noappend -comp xz -b 1M \
+mksquashfs "$root" "$stage/casper/filesystem.squashfs" -noappend -comp xz -b 1M -Xbcj x86 \
     -processors "${SILLAGE_SQUASHFS_JOBS:-4}" -no-progress
 rm -rf -- "$root"
 
@@ -121,10 +128,14 @@ grep -qi 'GPT' "$work/boot-layout.txt"
 {
     printf 'sillage=%s\nubuntu=%s\nsnapshot=%s\nkernel=%s\nnvidia_signer=%s\nboot_template_sha256=%s\n' \
         "$SILLAGE_VERSION" "$UBUNTU_SUITE" "$snapshot" "$kernel" "$signer" "$BOOTSTRAP_SHA256"
+    printf 'lightdm=%s\n' "$lightdm_version"
     cat "$work/boot-layout.txt"
 } > "$work/build-info.txt"
 (cd "$work" && sha256sum "$name" > "$name.sha256")
 install -m 0644 "$iso" "$work/$name.sha256" "$stage/casper/filesystem.manifest" "$work/build-info.txt" "$output/"
+install -d "$output/lightdm-source"
+install -m 0644 "$lightdm_source"/*.dsc "$lightdm_source"/*.tar.xz "$output/lightdm-source/"
+(cd "$output/lightdm-source" && sha256sum ./*.dsc ./*.tar.xz > lightdm-source.sha256)
 if [[ -n ${SUDO_UID:-} && -n ${SUDO_GID:-} ]]; then
     chown "$SUDO_UID:$SUDO_GID" "$output"/{"$name","$name.sha256",filesystem.manifest,build-info.txt}
 fi

@@ -1,8 +1,8 @@
-# Sillage 0.1.1
+# Sillage OS
 
 Sillage est une image live et installable d’Ubuntu 26.04 LTS avec Xfce sous X11 pour l’ASUS X756UXM. Le bureau est conçu pour l’Intel HD 520. Le pilote NVIDIA 580 signé et PRIME permettent de sélectionner la GTX 950M pour les jeux. Le bureau graphite et le fond inspiré du Jura sont inclus dans la session live et dans le système installé.
 
-Cette version corrige la gestion automatique de l’Ethernet. Le workflow utilise QEMU avec une carte Intel PRO/1000 et un réseau NAT. Il vérifie le démarrage UEFI Secure Boot, l’ouverture du bureau, l’obtention d’une adresse IPv4 par DHCP et l’accès HTTPS à Internet. Il contrôle aussi que le disque témoin reste intact. L’installation Calamares et les essais sur l’ASUS sont des contrôles manuels.
+Le candidat 0.1.2 fait l’objet d’un [audit avant diffusion publique](AUDIT-PUBLIC.md). Le [guide d’essai](GUIDE-PUBLIC.md) et les [crédits et conditions de redistribution](LICENCES.md) sont disponibles. La gestion automatique de l’Ethernet fait partie de la recette. Le workflow utilise QEMU avec une carte Intel PRO/1000 et un réseau NAT. Il vérifie le démarrage UEFI Secure Boot, l’ouverture du bureau, l’obtention d’une adresse IPv4 par DHCP et l’accès HTTPS à Internet. Il contrôle aussi que le disque témoin reste intact. L’installation Calamares et les essais sur l’ASUS sont des contrôles manuels.
 
 ## Construire avec GitHub depuis Windows
 
@@ -58,10 +58,13 @@ Utilise une machine Ubuntu 26.04 x86‑64, idéalement une VM avec environ 25 Go
 ```bash
 sudo apt-get update
 sudo apt-get install mmdebstrap ubuntu-keyring xorriso squashfs-tools curl gpg grub-common \
-  kmod initramfs-tools-core qemu-system-x86 ovmf fdisk e2fsprogs desktop-file-utils python3-yaml zstd
+  kmod initramfs-tools-core qemu-system-x86 ovmf fdisk e2fsprogs desktop-file-utils python3-yaml zstd \
+  mtools dosfstools tesseract-ocr build-essential dpkg-dev devscripts equivs fakeroot libdistro-info-perl
 bash scripts/check-source.sh
-sudo bash scripts/build.sh
-bash scripts/test-iso.sh dist/sillage-0.1.1-amd64.iso
+lightdm_dir=$(mktemp -d)
+bash scripts/compile-lightdm.sh "$lightdm_dir"
+sudo SILLAGE_LIGHTDM_DIR="$lightdm_dir" bash scripts/build.sh
+bash scripts/test-iso.sh dist/sillage-0.1.2-amd64.iso
 ```
 
 `config/release.env` fixe l’instantané Ubuntu et l’image officielle Lubuntu 26.04.1 utilisée uniquement comme gabarit de démarrage signé. Le build assemble son propre système depuis les paquets, reconstruit l’initramfs et remplace le système live. Firefox provient du dépôt signé de Mozilla et sa version résolue figure dans `filesystem.manifest`. Un build refait avec le même instantané Ubuntu peut embarquer une version différente de Firefox. Le projet fournit le manifeste et la recette de construction, sans promettre deux ISO identiques octet pour octet.

@@ -72,14 +72,15 @@ echo 'Ethernet : DHCP, route, DNS et HTTPS vérifiés'
 home=$(getent passwd "$USERNAME" | cut -d: -f6)
 uid=$(id -u "$USERNAME")
 gui() {
-    runuser -u "$USERNAME" -- env LC_ALL=C DISPLAY=:0 "XAUTHORITY=$home/.Xauthority" \
+    runuser -u "$USERNAME" -- env LC_ALL=C.UTF-8 DISPLAY=:0 "XAUTHORITY=$home/.Xauthority" \
         "XDG_RUNTIME_DIR=/run/user/$uid" "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus" "$@"
 }
 for _ in $(seq 1 60); do
     if pgrep -x xfce4-panel >/dev/null && gui xdotool getdisplaygeometry >/dev/null 2>&1; then break; fi
     sleep 2
 done
-pgrep -x xfce4-session
+session=$(pgrep -u "$uid" -x xfce4-session)
+printf 'Session XFCE : %s\n' "$session"
 panel=$(pgrep -x xfce4-panel)
 test -n "$panel"
 gui xdotool getdisplaygeometry
@@ -90,6 +91,7 @@ window() {
         sleep 1
     done
     gui xwininfo -root -tree || true
+    printf 'Fenêtre attendue introuvable (%s %s).\n' "$1" "$2" >&2
     return 1
 }
 
@@ -100,8 +102,13 @@ if [ "$mode" = installer ]; then
     warning_pid=$!
     window --name 'Installer Sillage OS'
     if pgrep -x calamares; then echo 'Calamares a démarré sans confirmation.' >&2; exit 1; fi
-    gui xdotool key Escape
-    wait "$warning_pid"
+    warning_window=$(gui xdotool search --onlyvisible --name 'Installer Sillage OS' | head -n 1)
+    gui xdotool windowactivate --sync "$warning_window" key Escape
+    if wait "$warning_pid"; then
+        :
+    else
+        test "$?" -eq 1
+    fi
     if pgrep -x calamares; then echo 'Calamares a démarré sans confirmation.' >&2; exit 1; fi
     echo 'Avertissement installateur ouvert puis annulé. Aucun processus Calamares.'
 else
@@ -110,12 +117,16 @@ else
         echo 'Le compte d’essai dispose encore de sudo.' >&2
         exit 1
     fi
-    if gui pkexec --disable-internal-agent /usr/bin/true; then
-        echo 'Le compte d’essai dispose encore de pkexec.' >&2
+    if pkcheck --action-id org.freedesktop.policykit.exec --process "$session"; then
+        echo 'La session graphique d’essai dispose encore de pkexec.' >&2
         exit 1
     fi
-    gui nmcli general permissions | grep -E '^org.freedesktop.NetworkManager.network-control[[:space:]]+yes'
-    echo 'sudo et pkexec refusés au compte d’essai. NetworkManager autorisé.'
+    if ! pkcheck --action-id org.freedesktop.NetworkManager.network-control --process "$session"; then
+        echo 'NetworkManager est refusé pour la session graphique active.' >&2
+        loginctl list-sessions
+        exit 1
+    fi
+    echo 'sudo et pkexec refusés au compte d’essai. NetworkManager autorisé pour XFCE.'
     if gui sillage-install; then exit 1; fi
     if pgrep -x calamares; then echo 'Calamares a démarré sans confirmation.' >&2; exit 1; fi
     echo 'Installateur bloqué depuis la session protégée.'
@@ -128,13 +139,22 @@ for _ in $(seq 1 5); do
     sleep 1
 done
 grep -qx SILLAGE_TERMINAL_OK /tmp/terminal-result
+echo 'Terminal : commande exécutée et résultat vérifié.'
 gui thunar "$home" &
 window --class Thunar
+echo 'Thunar : fenêtre visible.'
 gui mousepad &
 window --class mousepad
+echo 'Mousepad : fenêtre visible.'
 printf '<title>Sillage Firefox CI</title><p>Sillage</p>\n' > /tmp/sillage-browser-test.html
-gui firefox file:///tmp/sillage-browser-test.html &
+gui firefox --new-window file:///tmp/sillage-browser-test.html &
+window --class '^firefox$'
+browser_window=$(gui xdotool search --onlyvisible --class '^firefox$' | tail -n 1)
+gui xdotool windowactivate --sync "$browser_window" key ctrl+l
+gui xdotool type --clearmodifiers file:///tmp/sillage-browser-test.html
+gui xdotool key Return
 window --name 'Sillage Firefox CI'
+echo 'Firefox a ouvert la page locale de contrôle.'
 glx=$(gui glxinfo -B)
 printf '%s\n' "$glx"
 grep -q '^OpenGL renderer string:' <<EOF

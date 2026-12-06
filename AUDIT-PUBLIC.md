@@ -56,3 +56,16 @@ La collecte des sources du premier candidat a traité 606 versions, vérifié l�
 - [Compilation de l’image corrigée](https://github.com/r57137693/testISOChatgpt/actions/runs/47655900149)
 - [Contrôle des fichiers téléchargés depuis GitHub](https://github.com/r57137693/testISOChatgpt/actions/runs/47655952505)
 - [Matrice QEMU du candidat corrigé](https://github.com/r57137693/testISOChatgpt/actions/runs/47655952459)
+
+### Locale graphique et avis résiduels
+
+Sur un autre candidat, le verrouillage de l’administration sans authentification et l’autorisation NetworkManager de la vraie session Xfce ont été observés. Le terminal a produit le résultat attendu et les fenêtres de Thunar et de Mousepad se sont ouvertes. Firefox a créé une fenêtre et interrogé ses services Mozilla. La locale de test ASCII empêchait de lire correctement le titre UTF‑8 de la fenêtre. Elle empêchait aussi Zenity de décoder le texte accentué de l’avertissement. L’erreur de Zenity a été reproduite sous Xvfb en locale `C`. Le même dialogue est visible et annulable sous `C.UTF-8`.
+
+L’audit de sécurité du candidat après mises à jour a relevé trois avis Ubuntu encore applicables. Les deux avis Qt concernent des dénis de service. L’avis LightDM USN-9263-1 concerne une élévation locale de privilèges depuis le compte du greeter. L’image suivante applique le correctif Ubuntu provenant de l’archive signée, avec des binaires recompilés pour Ubuntu 26.04. L’installation des paquets et l’effet du correctif doivent être vérifiés sur le candidat correspondant.
+
+- [Capture des modes UEFI, Secure Boot et Installer du candidat avant correction de la locale](https://github.com/r57137693/testISOChatgpt/actions/runs/47655952459)
+- [Reproduction de l’erreur de locale](https://github.com/r57137693/testISOChatgpt/actions/runs/47658238635)
+- [Vérification de la source officielle du correctif LightDM](https://github.com/r57137693/testISOChatgpt/actions/runs/47658699136)
+- [Avis Ubuntu LightDM](https://ubuntu.com/security/notices/USN-9263-1)
+- [Avis Ubuntu Qt5Compat et Qt](https://ubuntu.com/security/notices/USN-9189-1)
+- [Avis Ubuntu Qt sur le traitement XML](https://ubuntu.com/security/notices/USN-9223-1)

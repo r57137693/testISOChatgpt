@@ -20,3 +20,5 @@ Le manifeste `filesystem.manifest` identifie les binaires installés. L’invent
 - [Politique de redistribution de Mozilla](https://www.mozilla.org/en-US/foundation/trademarks/distribution-policy/)
 - [Licence du pilote GeForce NVIDIA](https://www.nvidia.com/en-au/drivers/geforce-license/)
 - [Licences des polices Noto](https://github.com/notofonts/notofonts.github.io)
+
+La correction de LightDM provient de la source officielle Ubuntu `1.32.0-6ubuntu4.1` (USN-9263-1). Les binaires Sillage `1.32.0-6ubuntu4.1~sillage1` sont reconstruits sur Ubuntu 26.04. La recette vérifie les empreintes des fichiers source de Canonical et fournit les sources de la reconstruction à côté du média.
