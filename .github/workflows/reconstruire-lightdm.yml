@@ -1,0 +1,24 @@
+name: Recompiler le correctif LightDM sur Ubuntu 26.04
+on:
+  push:
+    branches: [audit-sillage-public]
+    paths: [.github/workflows/reconstruire-lightdm.yml]
+permissions:
+  contents: read
+jobs:
+  lightdm:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential dpkg-dev devscripts equivs fakeroot ubuntu-keyring
+          bash scripts/compile-lightdm.sh "$PWD/paquets-lightdm"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sillage-lightdm-resolute-et-sources
+          path: paquets-lightdm/
+          if-no-files-found: error
