@@ -6,7 +6,7 @@ source "$repo/config/release.env"
 dir="$repo/dist"
 name="sillage-$SILLAGE_VERSION-amd64.iso"
 tag="sillage-$SILLAGE_VERSION-build-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
-files=("$dir/$name.sha256" "$dir/filesystem.manifest" "$dir/build-info.txt")
+files=("$dir/$name.sha256" "$dir/filesystem.manifest" "$dir/build-info.txt" "$dir"/lightdm-source/*)
 
 if (( $(stat -c %s "$dir/$name") >= 2147483648 )); then
     parts=$(mktemp -d)

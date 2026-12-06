@@ -37,14 +37,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends mmdebstrap ubuntu-keyring xorriso squashfs-tools \
             curl gpg grub-common kmod initramfs-tools-core qemu-system-x86 ovmf fdisk desktop-file-utils \
             python3-yaml e2fsprogs mtools dosfstools tesseract-ocr zstd libcap2-bin binutils \
-            sbsigntool openscap-scanner bzip2 tcpdump
+            sbsigntool openscap-scanner bzip2 tcpdump build-essential dpkg-dev devscripts equivs fakeroot libdistro-info-perl
           df -h /var/tmp "$GITHUB_WORKSPACE"
       - name: Valider les scripts et la configuration
         run: bash scripts/check-source.sh
+      - name: Recompiler LightDM avec le correctif Ubuntu
+        run: bash scripts/compile-lightdm.sh "$RUNNER_TEMP/sillage-lightdm"
       - name: Construire l’ISO hybride
         env:
           SILLAGE_SNAPSHOT: ${{ inputs.snapshot }}
-        run: sudo --preserve-env=SILLAGE_SNAPSHOT bash scripts/build.sh
+          SILLAGE_LIGHTDM_DIR: ${{ runner.temp }}/sillage-lightdm
+        run: sudo --preserve-env=SILLAGE_SNAPSHOT,SILLAGE_LIGHTDM_DIR bash scripts/build.sh
       - name: Vérifier l’empreinte de l’image
         run: |
           cd dist
