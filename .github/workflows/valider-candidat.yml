@@ -21,25 +21,28 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: ccc4c760a8e5f90b69ed74e31e2bc2a5a2098562
+          ref: c015169c7b255c3a09872ce5a98b0dc8a3783aa0
       - name: Récupérer les fichiers exacts du candidat GitHub
         env:
           GH_TOKEN: ${{ github.token }}
-          CANDIDATE_RUN: "47655900149"
+          CANDIDATE_RUN: "47658178940"
         run: |
           set -o pipefail
           mkdir candidat
           tag="sillage-0.1.2-build-$CANDIDATE_RUN-1"
           image=sillage-0.1.2-amd64.iso
-          for i in {1..190}; do
-            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" > candidat/releases.json
+          for i in {1..120}; do
+            if ! gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" > candidat/releases.json; then
+              sleep 15
+              continue
+            fi
             jq -e --arg tag "$tag" --arg image "$image" \
               '.[] | select(.tag_name == $tag and .draft and any(.assets[]; .name == ($image + ".sha256") and .state == "uploaded") and
               (any(.assets[]; .name == $image and .state == "uploaded") or (any(.assets[]; .name == ($image + ".part-000") and .state == "uploaded") and any(.assets[]; .name == ($image + ".part-001") and .state == "uploaded"))))' \
               candidat/releases.json > candidat/brouillon.json && break
-            status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" --jq .status)
+            status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" --jq .status || true)
             if [[ $status == completed ]]; then echo "Candidat terminé sans fichier complet." >&2; exit 1; fi
-            sleep 10
+            sleep 18
           done
           test -s candidat/brouillon.json
           printf 'CANDIDATE_RELEASE=%s\n' "$(jq -r .id candidat/brouillon.json)" >> "$GITHUB_ENV"
@@ -48,7 +51,11 @@ jobs:
               '.assets[] | select(.name == $image or .name == ($image + ".sha256") or (.name | startswith($image + ".part-"))) | [.id,.name,.size,.digest] | @tsv' \
               brouillon.json | while IFS=$'\t' read -r id name size digest; do
             [[ $name =~ ^sillage-0\.1\.2-amd64\.iso(\.sha256|\.part-[0-9]{3})?$ ]]
-            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$name"
+            for attempt in 1 2 3; do
+              if gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$name" &&
+                    test "$(stat -c %s "$name")" = "$size"; then break; fi
+              sleep 5
+            done
             test "$(stat -c %s "$name")" = "$size"
             [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
             printf '%s  %s\n' "${digest#sha256:}" "$name" | sha256sum --check
