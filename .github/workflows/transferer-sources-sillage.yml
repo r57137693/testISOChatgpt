@@ -93,7 +93,23 @@ jobs:
           awk -F '\t' '$3 == "lightdm" {seen++; if ($4 != "1.32.0-6ubuntu4.1~sillage1") invalid=1}
             END { exit !(seen && !invalid) }' rapport/paquets.tsv
           jq -e 'any(.assets[]; .name == "lightdm-source.sha256" and .state == "uploaded")
-                 and any(.assets[]; .name == "lightdm_1.32.0-6ubuntu4.1~sillage1.dsc" and .state == "uploaded")' candidat/target.json >/dev/null
+                 and any(.assets[]; .name == "lightdm_1.32.0-6ubuntu4.1.sillage1.dsc" and .state == "uploaded")' candidat/target.json >/dev/null
+          mkdir -p candidat/source-lightdm
+          id=$(jq -er '.assets[] | select(.name == "lightdm-source.sha256") | .id' candidat/target.json)
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > candidat/source-lightdm/lightdm-source.sha256
+          digest=$(jq -er '.assets[] | select(.name == "lightdm-source.sha256") | .digest' candidat/target.json)
+          printf '%s  %s\n' "${digest#sha256:}" candidat/source-lightdm/lightdm-source.sha256 | sha256sum --check
+          while read -r hash file; do
+            name="${file#./}"
+            [[ $name =~ ^lightdm_1[.]32[.]0(-6ubuntu4[.]1~sillage1)?[.](dsc|debian[.]tar[.]xz|orig[.]tar[.]xz)$ ]]
+            published_name="${name//~/.}"
+            id=$(jq -er --arg name "$published_name" --arg digest "sha256:$hash" \
+              '.assets[] | select(.name == $name and .digest == $digest and .state == "uploaded") | .id' candidat/target.json)
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "candidat/source-lightdm/$name"
+          done < candidat/source-lightdm/lightdm-source.sha256
+          (cd candidat/source-lightdm && sha256sum --strict --check lightdm-source.sha256)
+          tar --sort=name -czf candidat/lightdm-sources-sillage.tar.gz -C candidat/source-lightdm .
+          (cd candidat && sha256sum lightdm-sources-sillage.tar.gz > lightdm-sources-sillage.tar.gz.sha256)
           cp rapport/paquets.tsv candidat/paquets-et-demarrage.tsv
           printf 'grub-efi-amd64-unsigned\t2.14-2ubuntu1\tgrub2-unsigned\t2.14-2ubuntu1\nshim\t15.8-0ubuntu2\tshim\t15.8-0ubuntu2\n' >> candidat/paquets-et-demarrage.tsv
           upload=$(jq -er '.upload_url | split("{")[0]' candidat/target.json)
@@ -117,7 +133,8 @@ jobs:
               jq -e --arg digest "$digest" '.state == "uploaded" and .digest == $digest'
             rm -- "$name"
           done < index.tsv
-          for file in ../rapport/paquets.tsv ../candidat/paquets-et-demarrage.tsv; do
+          for file in ../rapport/paquets.tsv ../candidat/paquets-et-demarrage.tsv \
+            ../candidat/lightdm-sources-sillage.tar.gz ../candidat/lightdm-sources-sillage.tar.gz.sha256; do
             name=$(basename -- "$file")
             digest="sha256:$(sha256sum "$file" | cut -d ' ' -f1)"
             curl --fail-with-body --silent --show-error --retry 2 -X POST \
