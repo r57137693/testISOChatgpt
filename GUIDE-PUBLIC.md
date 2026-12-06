@@ -39,3 +39,5 @@ Le mode **Essayer Sillage** utilise une session temporaire. Par défaut, il masq
 ## Connexions externes
 
 Les mises à jour utilisent les archives Ubuntu et le dépôt officiel Mozilla. Les lanceurs de jeux ajoutent Flathub lors d’une installation demandée par l’utilisateur. Firefox conserve les paramètres livrés par Mozilla et dispose de ses propres réglages de collecte de données, de suggestions et de mises à jour de sécurité. Consulte **Paramètres → Vie privée et sécurité** dans Firefox pour modifier tes choix. [Documentation Mozilla](https://support.mozilla.org/fr/kb/partager-donnees-telemetrie-mozilla-aider-ameliorer-firefox)
+
+La résolution locale LLMNR est désactivée. Les vérifications DNS en QEMU ont relevé des requêtes vers les services Mozilla de configuration, leur CDN et le service qui détecte les portails captifs lors de l’ouverture de Firefox. Les captures audio en QEMU concernent la sortie HDA émulée. Le son réel, la capture micro, les sorties HDMI et Bluetooth restent à vérifier selon le matériel.

@@ -69,3 +69,16 @@ L’audit de sécurité du candidat après mises à jour a relevé trois avis Ub
 - [Avis Ubuntu LightDM](https://ubuntu.com/security/notices/USN-9263-1)
 - [Avis Ubuntu Qt5Compat et Qt](https://ubuntu.com/security/notices/USN-9189-1)
 - [Avis Ubuntu Qt sur le traitement XML](https://ubuntu.com/security/notices/USN-9223-1)
+
+### Appareils, audio et réseau observés
+
+L’inventaire réel confirme les firmwares `iwlwifi-7265-17.ucode.zst` et `iwlwifi-7265D-29.ucode.zst`. La présence de ces fichiers atteste qu’ils sont livrés. Le Wi-Fi de la carte Intel 7265 doit être éprouvé sur le matériel.
+
+Le diagnostic depuis XFCE en VM a rapporté le moteur Mesa llvmpipe et une sortie HDA gérée par PipeWire. La capture WAV produite par QEMU contenait 68 050 échantillons dépassant le seuil de silence à 44,1 kHz. Ce résultat porte sur un candidat intermédiaire. Le contrôle automatisé suivant utilise le client natif WirePlumber et conserve l’enregistrement de la carte virtuelle après avoir joué le fichier de test.
+
+Lors du premier lancement de Firefox, le relevé DNS de la VM a vu `firefox.settings.services.mozilla.com`, `firefox-settings-attachments.cdn.mozilla.net` et `firefox-portal-detection.com`. Firefox est livré avec ses réglages Mozilla. Le relevé DNS ne décrit que les requêtes observées pendant le scénario.
+
+- [Inventaire et sécurité du candidat intermédiaire](https://github.com/r57137693/testISOChatgpt/actions/runs/47655952505)
+- [Sortie OpenGL, périphérique ALSA et enregistrement sonore](https://github.com/r57137693/testISOChatgpt/actions/runs/47660287329)
+- [Reconstruction du correctif LightDM](https://github.com/r57137693/testISOChatgpt/actions/runs/47659024880)
+- [Construction de l’image avec LightDM corrigé et capture audio](https://github.com/r57137693/testISOChatgpt/actions/runs/47660190920)
