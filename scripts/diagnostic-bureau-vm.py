@@ -96,9 +96,9 @@ with socket.socket(socket.AF_UNIX) as sock:
         type_line("setxkbmap us", azerty=True)
         time.sleep(0.6)
         type_line("clear; glxinfo -B | grep renderer; wpctl inspect @DEFAULT_AUDIO_SINK@ | grep node.name; pw-play /usr/share/sounds/alsa/Front_Center.wav && echo AUDIO_OK; ss -Hltn")
-        time.sleep(12)
+        time.sleep(28)
         result = screenshot("audio-opengl-ports")
         run("quit")
         print(result)
-        if "renderer" not in result.lower() or "audio" not in result.lower():
+        if "opengl renderer" not in result.lower() or "alsa_output" not in result.lower():
             sys.exit("Les sorties attendues n’ont pas été identifiées à l’écran.")

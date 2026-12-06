@@ -1,4 +1,4 @@
-name: Confirmer la sortie réelle de PipeWire dans le bureau XFCE
+name: Vérifier ensemble le périphérique ALSA, le rendu et le signal audio
 on:
   push:
     branches: [audit-sillage-public]
