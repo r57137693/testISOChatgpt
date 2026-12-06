@@ -36,7 +36,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mmdebstrap ubuntu-keyring xorriso squashfs-tools \
             curl gpg grub-common kmod initramfs-tools-core qemu-system-x86 ovmf fdisk desktop-file-utils \
-            python3-yaml e2fsprogs mtools dosfstools tesseract-ocr zstd
+            python3-yaml e2fsprogs mtools dosfstools tesseract-ocr zstd libcap2-bin binutils \
+            sbsigntool openscap-scanner bzip2 tcpdump
           df -h /var/tmp "$GITHUB_WORKSPACE"
       - name: Valider les scripts et la configuration
         run: bash scripts/check-source.sh
@@ -61,11 +62,19 @@ jobs:
             bash scripts/test-iso.sh dist/sillage-*-amd64.iso "dist/$mode.log" "$mode" || status=1
           done
           exit "$status"
+      - name: Examiner les paquets, le démarrage et le contenu de l’ISO
+        if: success() || failure()
+        run: |
+          if compgen -G "dist/*.iso" >/dev/null; then
+            sudo bash scripts/audit-iso.sh dist/sillage-*-amd64.iso dist/audit
+          fi
       - name: Joindre les journaux de la VM
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Sillage-journaux-validation
-          path: dist/*.log*
+          path: |
+            dist/*.log*
+            dist/audit/
           if-no-files-found: ignore
           retention-days: 7

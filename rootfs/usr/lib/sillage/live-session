@@ -3,6 +3,30 @@ set -eu
 
 . /etc/casper.conf
 id "$USERNAME" >/dev/null
+case " $(cat /proc/cmdline) " in
+    *' sillage_install=1 '*) ;;
+    *)
+        # Le compte Casper peut ouvrir XFCE sans pouvoir rendre les disques accessibles en écriture.
+        passwd -l "$USERNAME"
+        for group in sudo admin disk adm; do
+            if id -nG "$USERNAME" | tr ' ' '\n' | grep -Fxq "$group"; then
+                gpasswd -d "$USERNAME" "$group"
+            fi
+        done
+        printf '%s ALL=(ALL:ALL) !ALL\n' "$USERNAME" > /run/sillage-sudo-live
+        install -m 0440 /run/sillage-sudo-live /etc/sudoers.d/zzzz-sillage-live
+        visudo -c
+        cat > /etc/polkit-1/rules.d/00-sillage-live.rules <<EOF
+polkit.addRule(function(action, subject) {
+    if (subject.user === "$USERNAME" &&
+            (action.id === "org.freedesktop.policykit.exec" ||
+             action.id.indexOf("org.freedesktop.udisks2.") === 0)) {
+        return polkit.Result.NO;
+    }
+});
+EOF
+        ;;
+esac
 cat > /etc/lightdm/lightdm.conf.d/99-sillage-live.conf <<EOF
 [Seat:*]
 user-session=xfce

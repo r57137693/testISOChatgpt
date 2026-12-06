@@ -106,6 +106,16 @@ if [ "$mode" = installer ]; then
     echo 'Avertissement installateur ouvert puis annulé. Aucun processus Calamares.'
 else
     if /usr/lib/sillage/calamares-visible; then exit 1; fi
+    if gui sudo -n /usr/bin/true; then
+        echo 'Le compte d’essai dispose encore de sudo.' >&2
+        exit 1
+    fi
+    if gui pkexec --disable-internal-agent /usr/bin/true; then
+        echo 'Le compte d’essai dispose encore de pkexec.' >&2
+        exit 1
+    fi
+    gui nmcli general permissions | grep -E '^org.freedesktop.NetworkManager.network-control[[:space:]]+yes'
+    echo 'sudo et pkexec refusés au compte d’essai. NetworkManager autorisé.'
     if gui sillage-install; then exit 1; fi
     if pgrep -x calamares; then echo 'Calamares a démarré sans confirmation.' >&2; exit 1; fi
     echo 'Installateur bloqué depuis la session protégée.'
@@ -113,6 +123,10 @@ fi
 
 gui xfce4-terminal --command="sh -c 'echo SILLAGE_TERMINAL_OK > /tmp/terminal-result; sleep 6'" &
 window --class xfce4-terminal
+for _ in $(seq 1 5); do
+    if grep -qx SILLAGE_TERMINAL_OK /tmp/terminal-result 2>/dev/null; then break; fi
+    sleep 1
+done
 grep -qx SILLAGE_TERMINAL_OK /tmp/terminal-result
 gui thunar "$home" &
 window --class Thunar

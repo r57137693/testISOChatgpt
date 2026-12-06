@@ -106,6 +106,7 @@ echo "Sillage $SILLAGE_VERSION amd64" > "$stage/.disk/info"
 name="sillage-$SILLAGE_VERSION-amd64.iso"
 iso="$work/$name"
 xorriso -abort_on FAILURE -indev "$bootstrap" -outdev "$iso" \
+    -volid "SILLAGE_$(tr . _ <<< "$SILLAGE_VERSION")" \
     -overwrite on -rm_r /casper /.disk /pool /dists -- \
     -map "$stage/casper" /casper \
     -map "$stage/boot/grub/grub.cfg" /boot/grub/grub.cfg \
