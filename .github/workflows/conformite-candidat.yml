@@ -66,13 +66,15 @@ jobs:
           dpkg-query --admindir="$PWD/inventaire/fs/var/lib/dpkg" \
             -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' | sort > inventaire/paquets.tsv
           grep -E '^(firefox|openssl|libssl3t64|linux-image-|grub-efi-amd64-signed|shim-signed|nvidia-driver-580)[[:space:]]' inventaire/paquets.tsv || true
-          python3 scripts/collecte-sources.py inventaire/paquets.tsv 20261206T000000Z correspondance
+          cp inventaire/paquets.tsv inventaire/paquets-et-demarrage.tsv
+          printf 'grub-efi-amd64-unsigned\t2.14-2ubuntu1\tgrub2-unsigned\t2.14-2ubuntu1\nshim\t15.8-0ubuntu2\tshim\t15.8-0ubuntu2\n' >> inventaire/paquets-et-demarrage.tsv
+          python3 scripts/collecte-sources.py inventaire/paquets-et-demarrage.tsv 20261206T000000Z correspondance
           (cd correspondance && sha256sum --quiet --check SOURCES.SHA256)
       - name: Préparer les archives de sources vérifiées
         run: |
           set -o pipefail
           mkdir publication
-          cp inventaire/paquets.tsv correspondance/{SOURCES.SHA256,sources-externes.tsv,sources-a-verifier.tsv} publication/
+          cp inventaire/paquets.tsv inventaire/paquets-et-demarrage.tsv correspondance/{SOURCES.SHA256,sources-externes.tsv,sources-a-verifier.tsv} publication/
           (cd correspondance && tar --sort=name -cf - sources SOURCES.SHA256) | zstd -q -T0 -1 |
             split -b 1900M -d -a 3 - publication/sillage-0.1.2-sources-ubuntu.tar.zst.part-
           (cd publication && sha256sum sillage-0.1.2-sources-ubuntu.tar.zst.part-* > SOURCES-ARCHIVES.SHA256)

@@ -4,6 +4,7 @@ import concurrent.futures
 import csv
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import time
@@ -73,9 +74,22 @@ mirror.mkdir()
 external, missing = [], []
 downloads = {}
 for pair in sorted(wanted):
-    if pair[0] == "firefox" and "~build" in pair[1]:
+    if "~build" in pair[1] and (pair[0] == "firefox" or pair[0].startswith("firefox-l10n-")):
         release = pair[1].split("~", 1)[0]
-        external.append((*pair, "Mozilla", f"https://archive.mozilla.org/pub/firefox/releases/{release}/source/"))
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", release):
+            sys.exit(f"Version Firefox inattendue : {release}")
+        if pair[0] == "firefox":
+            url = f"https://archive.mozilla.org/pub/firefox/releases/{release}/source/"
+        else:
+            locale = pair[0].removeprefix("firefox-l10n-")
+            tag = f"FIREFOX_{release.replace('.', '_')}_RELEASE"
+            index = f"https://raw.githubusercontent.com/mozilla-firefox/firefox/{tag}/browser/locales/l10n-changesets.json"
+            with urllib.request.urlopen(index, timeout=30) as response:
+                revision = json.load(response)[locale]["revision"]
+            if not re.fullmatch("[0-9a-f]{40}", revision):
+                sys.exit(f"Révision Mozilla l10n inattendue pour {locale}")
+            url = f"https://github.com/mozilla-l10n/firefox-l10n/tree/{revision}/{locale}"
+        external.append((*pair, "Mozilla", url))
         continue
     if pair not in matches:
         missing.append(pair)
@@ -119,6 +133,8 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
 (out / "SOURCES.SHA256").write_text("\n".join(hashes) + "\n", encoding="utf-8")
 (out / "sources-externes.tsv").write_text("\n".join("\t".join(row) for row in external) + "\n", encoding="utf-8")
 (out / "sources-a-verifier.tsv").write_text("\n".join("\t".join(row) for row in missing) + "\n", encoding="utf-8")
+for name, version, origin in sorted({tuple(row[:3]) for row in external}):
+    print(f"Source externe : {name} {version} ({origin})")
 print(json.dumps({"versions_demandees": len(wanted), "fichiers_verifies": len(hashes),
                   "versions_externes": len({row[:2] for row in external}), "versions_introuvables": missing}))
 if missing:
