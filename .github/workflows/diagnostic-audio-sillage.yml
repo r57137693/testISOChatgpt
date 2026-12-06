@@ -1,0 +1,48 @@
+name: Diagnostiquer audio et rendu depuis le vrai bureau XFCE
+on:
+  push:
+    branches: [audit-sillage-public]
+    paths: [.github/workflows/diagnostic-audio-sillage.yml]
+permissions:
+  contents: read
+jobs:
+  bureau:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 14
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Tester l’audio et le rendu sur le candidat précédent vérifié
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          mkdir diagnostic
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/841133255" > diagnostic/sillage.iso
+          printf '6e037f2760828c48edc71cbad813fc280481316520c1f028ac5378cc62e0a31a  diagnostic/sillage.iso\n' | sha256sum --check
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 tesseract-ocr
+          accel=(-accel tcg,thread=multi -cpu max)
+          if [[ -e /dev/kvm ]]; then sudo chmod a+rw /dev/kvm; accel=(-enable-kvm -cpu host); fi
+          qemu-system-x86_64 -machine q35 "${accel[@]}" -smp 2 -m 4096 \
+            -drive if=none,id=stick,format=raw,media=cdrom,readonly=on,file=diagnostic/sillage.iso \
+            -device ide-cd,drive=stick,bus=ide.0,bootindex=1 \
+            -audiodev none,id=audio -device intel-hda -device hda-duplex,audiodev=audio \
+            -display none -vga std -nic user,model=e1000 -qmp unix:diagnostic/monitor.sock,server=on,wait=off \
+            > diagnostic/qemu.log 2>&1 &
+          vm_pid=$!
+          trap 'kill "$vm_pid" 2>/dev/null || true' EXIT
+          python3 scripts/diagnostic-bureau-vm.py diagnostic
+      - name: Garder les captures et résultats produits par la VM
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sillage-diagnostic-bureau-natif
+          path: |
+            diagnostic/*.log
+            diagnostic/*.ppm
+            diagnostic/*.txt
+          if-no-files-found: ignore
