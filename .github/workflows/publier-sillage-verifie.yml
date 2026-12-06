@@ -1,0 +1,75 @@
+name: Publier l’ISO Sillage vérifiée
+on:
+  push:
+    branches: [audit-sillage-public]
+    paths: [.github/workflows/publier-sillage-verifie.yml]
+permissions:
+  contents: read
+jobs:
+  publication:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Publier uniquement l’image et les résultats contrôlés
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: "471262700"
+          IMAGE_SHA256: "1b5eb662ad10c7c24b2c46bbd0761f8c044bcc79bbb3d3feecc8bbd0e77e6228"
+          CANDIDATE_COMMIT: "d19a772bfc79b87fa9e7c9d7aaa85158d2274c64"
+          VERIFIED_RUNS: "47662558846 47662888031 47663463180"
+          BUILD_RUN: "47660190920"
+          MATRIX_RUN: "47662784596"
+        run: |
+          set -Eeuo pipefail
+          for run in $VERIFIED_RUNS; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion | grep -Fx success
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MATRIX_RUN/jobs" > matrix.json
+          jq -e '([.jobs[] | select(.conclusion == "success") | .name] | sort) ==
+                 ["vm (bios)", "vm (secure-usb)", "vm (uefi)"]' matrix.json >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN/jobs" > build.json
+          jq -e 'any(.jobs[]; .name == "iso"
+            and any(.steps[]; .name == "Construire l’ISO hybride" and .conclusion == "success")
+            and any(.steps[]; .name == "Vérifier l’empreinte de l’image" and .conclusion == "success")
+            and any(.steps[]; .name == "Déposer l’ISO dans un brouillon de version" and .conclusion == "success"))' build.json >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > draft.json
+          jq -e --arg commit "$CANDIDATE_COMMIT" '.draft and .target_commitish == $commit' draft.json >/dev/null
+          asset_regex='^sillage-0[.]1[.]2-amd64[.]iso$'
+          jq -e --arg digest "sha256:$IMAGE_SHA256" --arg name "$asset_regex" \
+            'any(.assets[]; (.name | test($name)) and .state == "uploaded" and .digest == $digest and .size < 2147483648)' draft.json >/dev/null
+          jq -e 'any(.assets[]; .name == "sillage-0.1.2-amd64.iso.sha256" and .state == "uploaded")
+                 and any(.assets[]; .name == "SOURCES-ARCHIVES.SHA256" and .state == "uploaded")
+                 and any(.assets[]; .name == "lightdm-sources-sillage.tar.gz" and .state == "uploaded")
+                 and any(.assets[]; .name == "sources-externes.tsv" and .state == "uploaded")' draft.json >/dev/null
+          cat > notes.md <<'NOTES'
+          Sillage OS est un système expérimental créé avec une intelligence artificielle pour la vidéo « J’ai forcé deux IA à créer leur propre système d’exploitation ». Il n’est pas destiné à un usage quotidien en production.
+
+          **ISO x86-64** · 2 130 313 216 octets  
+          **SHA-256** · `1b5eb662ad10c7c24b2c46bbd0761f8c044bcc79bbb3d3feecc8bbd0e77e6228`
+
+          Dans le menu de démarrage, choisis **Essayer Sillage** pour la session Live protégée. Prévois une clé USB de 8 Go et sauvegarde son contenu avant de la graver. Le guide indique comment vérifier l’ISO, sélectionner la bonne clé et confirmer le mode lecture seule.
+
+          - [Guide d’essai, création de la clé et configurations](https://github.com/r57137693/testISOChatgpt/blob/main/GUIDE-PUBLIC.md)
+          - [Audit de sécurité, résultats QEMU et limites](https://github.com/r57137693/testISOChatgpt/blob/main/AUDIT-PUBLIC.md)
+          - [Licences, crédits et provenance](https://github.com/r57137693/testISOChatgpt/blob/main/LICENCES.md)
+
+          Les essais QEMU ont couvert le BIOS, l’UEFI, le Secure Boot sur clé émulée, XFCE et ses applications, Ethernet, le son HDA, les dépôts APT et l’intégrité après arrêt de deux disques témoins. Le scénario de l’installateur couvre l’avertissement et son annulation. Le Wi-Fi, le Bluetooth, la veille, le son et l’accélération graphique sur matériel physique restent à vérifier.
+
+          Les archives de sources Ubuntu sont réparties en deux pièces jointes. `SOURCES-ARCHIVES.SHA256` permet de les vérifier avant de les réunir. L’archive `lightdm-sources-sillage.tar.gz` contient les sources exactes de la reconstruction LightDM intégrée à cette ISO. `sources-externes.tsv` répertorie notamment Firefox et le pilote propriétaire NVIDIA.
+
+          Deux avis de déni de service de sévérité moyenne concernant Qt restent documentés. Leurs correctifs pour Ubuntu 26.04 sont actuellement proposés via Ubuntu Pro.
+          NOTES
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            -f tag_name=sillage-0.1.2 -f target_commitish="$CANDIDATE_COMMIT" \
+            -f name="Sillage OS 0.1.2 — version expérimentale" \
+            -F draft=false -F prerelease=true -f make_latest=false -f body="$(cat notes.md)" > public.json
+          jq -e '.draft == false and .prerelease' public.json
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/sillage-0.1.2" --jq .object.sha | grep -Fx "$CANDIDATE_COMMIT"
+          download=$(jq -er '.assets[] | select(.name == "sillage-0.1.2-amd64.iso") | .browser_download_url' public.json)
+          [[ "$download" == "https://github.com/$GITHUB_REPOSITORY/releases/download/sillage-0.1.2/sillage-0.1.2-amd64.iso" ]]
+          curl --retry 4 --retry-all-errors --fail --silent --show-error --location "$download" -o sillage-0.1.2-amd64.iso
+          printf '%s  %s\n' "$IMAGE_SHA256" sillage-0.1.2-amd64.iso | sha256sum --check
+          printf '%s\n' "$download"
