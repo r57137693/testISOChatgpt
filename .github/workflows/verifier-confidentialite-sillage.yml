@@ -1,0 +1,27 @@
+name: Vérifier les secrets et les métadonnées du dépôt
+on:
+  push:
+    branches: [audit-sillage-public]
+    paths: [.github/workflows/verifier-confidentialite-sillage.yml]
+permissions:
+  contents: read
+jobs:
+  confidentialite:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gitleaks
+          printf 'Commits : %s\n' "$(git rev-list --all --count)"
+          printf 'Domaines GitHub noreply exclus, adresses d’auteur distinctes : %s\n' \
+            "$(git log --all --format=%ae | sort -u | awk '!/@(users[.]noreply[.]github[.]com|github[.]com)$/ {n++} END {print n+0}')"
+          if gitleaks git --help >/dev/null 2>&1; then
+            gitleaks git --log-opts='--all' --redact --no-banner
+          else
+            gitleaks detect --source . --log-opts='--all' --redact --no-banner
+          fi
