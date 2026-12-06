@@ -86,11 +86,13 @@ install -m 0644 "${uuid_configs[0]}" "$stage/.disk/casper-uuid-generic"
 rm -rf -- "$work/initrd-extract"
 
 install -m 0644 "${kernels[0]}" "$stage/casper/vmlinuz"
+# Le chargeur lit l’initramfs sur le média. L’installation le recrée pour sa racine.
 install -m 0644 "$root/boot/initrd.img-$kernel" "$stage/casper/initrd"
+rm -- "$root/boot/initrd.img-$kernel"
 chroot "$root" dpkg-query -W -f='${Package}\t${Version}\n' | sort > "$stage/casper/filesystem.manifest"
 du -sx --block-size=1 "$root" | cut -f1 > "$stage/casper/filesystem.size"
 echo '==> Compression SquashFS XZ pour la diffusion GitHub'
-mksquashfs "$root" "$stage/casper/filesystem.squashfs" -noappend -comp xz -b 1M \
+mksquashfs "$root" "$stage/casper/filesystem.squashfs" -noappend -comp xz -b 1M -Xbcj x86 \
     -processors "${SILLAGE_SQUASHFS_JOBS:-4}" -no-progress
 rm -rf -- "$root"
 

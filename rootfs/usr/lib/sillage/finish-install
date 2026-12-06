@@ -14,4 +14,13 @@ fi
 # L’installation utilise le noyau installé avec les modules NVIDIA signés.
 # En retirant Casper, le nouvel initramfs démarre depuis la partition racine.
 DEBIAN_FRONTEND=noninteractive apt-get -y purge casper calamares
-update-initramfs -u -k all
+for image in /boot/vmlinuz-*-generic; do
+    test -s "$image"
+    kernel=${image#/boot/vmlinuz-}
+    if [ -s "/boot/initrd.img-$kernel" ]; then
+        update-initramfs -u -k "$kernel"
+    else
+        update-initramfs -c -k "$kernel"
+    fi
+    test -s "/boot/initrd.img-$kernel"
+done
