@@ -66,7 +66,51 @@ if [[ $mode == installer ]]; then
 fi
 
 for ((attempt=0; attempt<220; attempt++)); do
-    if grep -qx SILLAGE_LIVE_OK "$log"; then
+    if grep -qx -e SILLAGE_LIVE_OK -e ; then
+        for ((stop=0; stop<30; stop++)); do
+            kill -0 "$vm_pid" 2>/dev/null || break
+            sleep 1
+        done
+        if kill -0 "$vm_pid" 2>/dev/null; then echo 'Extinction de la VM hors délai.' >&2; break; fi
+        wait "$vm_pid"
+        vm_pid=
+        sha256sum --check "$work/witness.sha256" | tee "$log.disks"
+        echo 'Disques ext4 et EFI/FAT contenant un témoin inchangés octet pour octet.'
+        cat "$log"
+        exit 0
+    fi
+    if grep -qx -e SILLAGE_CI_FAILED -e  || ! kill -0 "$vm_pid" 2>/dev/null; then break; fi
+    sleep 3
+done
+cat "$log.qemu" "$log" >&2
+echo "Le test Sillage $mode a échoué." >&2
+exit 1
+SILLAGE_LIVE_OK\r' "$log"; then
+        for ((stop=0; stop<30; stop++)); do
+            kill -0 "$vm_pid" 2>/dev/null || break
+            sleep 1
+        done
+        if kill -0 "$vm_pid" 2>/dev/null; then echo 'Extinction de la VM hors délai.' >&2; break; fi
+        wait "$vm_pid"
+        vm_pid=
+        sha256sum --check "$work/witness.sha256" | tee "$log.disks"
+        echo 'Disques ext4 et EFI/FAT contenant un témoin inchangés octet pour octet.'
+        cat "$log"
+        exit 0
+    fi
+    if grep -qx SILLAGE_CI_FAILED "$log" || ! kill -0 "$vm_pid" 2>/dev/null; then break; fi
+    sleep 3
+done
+cat "$log.qemu" "$log" >&2
+echo "Le test Sillage $mode a échoué." >&2
+exit 1
+SILLAGE_CI_FAILED\r' "$log" || ! kill -0 "$vm_pid" 2>/dev/null; then break; fi
+    sleep 3
+done
+cat "$log.qemu" "$log" >&2
+echo "Le test Sillage $mode a échoué." >&2
+exit 1
+SILLAGE_LIVE_OK\r' "$log"; then
         for ((stop=0; stop<30; stop++)); do
             kill -0 "$vm_pid" 2>/dev/null || break
             sleep 1

@@ -25,7 +25,7 @@ unmkinitramfs initrd initrd-root
 unsquashfs -quiet -strict-errors -no-progress -processors 3 -d fs filesystem.squashfs
 
 format='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n'
-chroot fs dpkg-query -W -f="$format" | sort > "$report/paquets.tsv"
+dpkg-query --admindir="$PWD/fs/var/lib/dpkg" -W -f="$format" | sort > "$report/paquets.tsv"
 {
     printf 'source\tversion\tdocuments\n'
     cut -f3,4 "$report/paquets.tsv" | sort -u | while IFS=$'\t' read -r name version; do
@@ -41,6 +41,29 @@ find fs/usr/share/doc -name copyright -printf '%P\n' | sort > "$report/textes-li
 find fs -xdev -type f -perm /6000 -printf '%m %P\n' | sort > "$report/setuid-gid.txt"
 getcap -r fs 2>/dev/null | sed 's#^fs/##' | sort > "$report/capabilities.txt"
 systemctl --root=fs list-unit-files --state=enabled,enabled-runtime --no-pager > "$report/services-actifs.txt"
+{
+    printf 'Paquets reliés au contrôle à distance et à la collecte déclarée\n'
+    grep -Ei '^(openssh-server|xrdp|tigervnc|x11vnc|vino|gnome-remote-desktop|anydesk|rustdesk|teamviewer|whoopsie|apport|ubuntu-report|ubuntu-insights|motd-news|popularity-contest)[a-z0-9-]*[[:space:]]' "$report/paquets.tsv" || true
+    printf '\nCertificats CA ajoutés localement\n'
+    if [[ -d fs/usr/local/share/ca-certificates ]]; then find fs/usr/local/share/ca-certificates -type f -printf '%P\n'; fi
+    printf '\nClés du dépôt Mozilla\n'
+    gpg --batch --with-colons --show-keys fs/etc/apt/keyrings/packages.mozilla.org.asc |
+        awk -F: '$1=="pub" {want=1} $1=="fpr" && want {print $10;want=0}'
+    printf '\nMontage, partitions et reprise dans GRUB\n'
+    grep -E 'menuentry|^[[:space:]]+linux[[:space:]]' grub/grub.cfg
+    printf '\nPilotes et micrologiciels\n'
+    for k in fs/usr/lib/modules/*; do
+        [[ -d $k ]] || continue
+        kernel=${k##*/}
+        for module in i915 amdgpu iwlwifi btintel snd_hda_intel iwlmvm nvidia nvidia_drm nvidia_modeset nvidia_uvm; do
+            printf '\n%s %s\n' "$kernel" "$module"
+            modinfo -b fs -k "$kernel" "$module" | grep -E '^(filename|signer|version):' || true
+        done
+    done
+    find fs/usr/lib/firmware -iname 'iwlwifi-7265*' -printf '%P\n' | sort
+} | tee "$report/provenance-et-materiel.txt"
+find fs/etc fs/usr/local -type f -perm /0002 -printf '%m %P\n' | sort > "$report/configurations-modifiables.txt"
+dpkg --root="$PWD/fs" --verify > "$report/verification-fichiers-paquets.txt" 2>&1 || true
 awk -F: '$3 == 0 || ($3 >= 1000 && $3 < 60000) {print "uid=" $3, "shell=" $7}' fs/etc/passwd > "$report/comptes.txt"
 awk -F: '($2 !~ /^[!*]/ && length($2) > 0) || $2 == "" {n++} END {print "comptes avec mot de passe non verrouillé : " n+0}' fs/etc/shadow >> "$report/comptes.txt"
 grep -hE '^[[:space:]]*(passwd|sudo|user|autologin|AutomaticLogin|USERNAME|USERFULLNAME|HOST)=' \
