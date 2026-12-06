@@ -1,0 +1,51 @@
+name: Vérifier la boîte de confirmation GTK
+on:
+  push:
+    branches: [audit-sillage-public]
+    paths: [.github/workflows/dialogue-sillage.yml]
+permissions:
+  contents: read
+jobs:
+  dialogue:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    steps:
+      - name: Tester les options réellement livrées par Ubuntu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zenity xvfb xauth xdotool
+          zenity --version
+          cat > verifier-dialogue.sh <<'SCRIPT'
+          #!/bin/bash
+          set -Eeuo pipefail
+          for variant in question radiolist; do
+            if [[ $variant == question ]]; then
+              zenity --question --default-cancel --no-markup --title="Installer Sillage OS" \
+                --text="L’installation peut effacer les partitions." \
+                --ok-label="Ouvrir Calamares" --cancel-label="Annuler" > question.out 2>&1 &
+            else
+              zenity --list --radiolist --title="Installer Sillage OS" \
+                --text="L’installation peut effacer les partitions." \
+                --width=640 --height=280 --column="Choix" --column="Action" TRUE Annuler FALSE "Ouvrir Calamares" > radiolist.out 2>&1 &
+            fi
+            pid=$!
+            found=
+            for i in {1..20}; do
+              if found=$(xdotool search --onlyvisible --name 'Installer Sillage OS' | head -n 1) && [[ -n $found ]]; then break; fi
+              kill -0 "$pid" 2>/dev/null || break
+              sleep 0.3
+            done
+            if [[ -z $found ]]; then
+              wait "$pid" || true
+              printf '%s : %s\n' "$variant" "$(cat "$variant.out")"
+              [[ $variant == question ]] || exit 1
+              continue
+            fi
+            xdotool windowfocus "$found" key Escape
+            rc=0
+            wait "$pid" || rc=$?
+            test "$rc" -eq 1
+            printf '%s : boîte visible et annulation confirmée (code %s)\n' "$variant" "$rc"
+          done
+          SCRIPT
+          timeout 50 xvfb-run -a bash verifier-dialogue.sh
