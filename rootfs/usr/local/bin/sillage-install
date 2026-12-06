@@ -9,7 +9,7 @@ fi
 # Cet avertissement précède le récapitulatif et la confirmation de Calamares.
 cancel="Annuler"
 confirm="Ouvrir Calamares"
-choice=$(zenity --list --radiolist --title="Installer Sillage OS" \
+choice=$(LC_ALL=C.UTF-8 zenity --list --radiolist --title="Installer Sillage OS" \
     --text="L’installation peut effacer les partitions ou les données du disque que tu sélectionneras. Sauvegarde tes fichiers et relis le récapitulatif de Calamares avant de confirmer l’installation." \
     --width=640 --height=280 --column="Choix" --column="Action" TRUE "$cancel" FALSE "$confirm") || exit "$?"
 [ "$choice" = "$confirm" ] || exit 0
